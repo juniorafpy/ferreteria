@@ -1,7 +1,7 @@
 'use client';
 
 import { useId, useState, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
-import { formatoMiles, parseDecimal, parseEntero } from '@/lib/ui/formato';
+import { formatoFecha, formatoMiles, parseDecimal, parseEntero, parseFecha } from '@/lib/ui/formato';
 import type { Opcion } from '@/lib/ui/datos';
 
 export const claseInput =
@@ -148,7 +148,11 @@ export function NumberInput({ value, onChange, decimales = true, className = '',
   );
 }
 
-/** Fecha nativa (YYYY-MM-DD). El navegador la muestra en dd/mm/aaaa con lang es-PY. */
+/**
+ * Fecha en formato dd/mm/aaaa. Guarda internamente ISO (YYYY-MM-DD), pero no usa
+ * el control nativo: así el formato es siempre dd/mm/aaaa sin depender del idioma
+ * del navegador o del sistema operativo.
+ */
 export function DateInput({
   value,
   onChange,
@@ -158,13 +162,52 @@ export function DateInput({
   value: string | null | undefined;
   onChange: (v: string) => void;
 }) {
+  const [borrador, setBorrador] = useState<string | null>(null);
+  const mostrado = borrador ?? formatoFecha(value);
+
+  const escribir = (texto: string) => {
+    const t = texto.trim();
+    // Pegado o tipeo completo con separadores (ISO o dd/mm/aaaa).
+    if (/^\d{4}-\d{2}-\d{2}/.test(t) || /^\d{1,2}[/\-.]\d{1,2}[/\-.](\d{2}|\d{4})$/.test(t)) {
+      const iso = parseFecha(t);
+      if (iso) {
+        onChange(iso);
+        setBorrador(formatoFecha(iso));
+        return;
+      }
+    }
+    const digitos = t.replace(/\D/g, '').slice(0, 8);
+    if (!digitos) {
+      setBorrador('');
+      onChange('');
+      return;
+    }
+    let mascara = digitos.slice(0, 2);
+    if (digitos.length > 2) mascara += '/' + digitos.slice(2, 4);
+    if (digitos.length > 4) mascara += '/' + digitos.slice(4, 8);
+    setBorrador(mascara);
+    // Solo se emite cuando la fecha está completa y es real.
+    if (digitos.length === 8) {
+      const iso = parseFecha(mascara);
+      if (iso) onChange(iso);
+    }
+  };
+
   return (
     <input
       {...p}
-      type="date"
-      lang="es-PY"
-      value={value ?? ''}
-      onChange={(e) => onChange(e.target.value)}
+      type="text"
+      inputMode="numeric"
+      autoComplete="off"
+      placeholder={p.placeholder ?? 'dd/mm/aaaa'}
+      maxLength={10}
+      value={mostrado}
+      onChange={(e) => escribir(e.target.value)}
+      onBlur={(e) => {
+        // Si quedó incompleta o inválida, se restaura el último valor válido.
+        setBorrador(null);
+        p.onBlur?.(e);
+      }}
       className={`${claseInput} tabular-nums ${className}`}
     />
   );

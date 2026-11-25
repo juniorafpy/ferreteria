@@ -16,8 +16,11 @@ export default async function FichaPresupuesto({ params }: PropsFicha) {
   const registro = await cargarFicha(id, obtenerPresupuesto);
   if (id && !registro) return <NoEncontrado volverHref="/ventas/presupuestos" />;
   const estado = texto(leer(registro, 'estado'));
+  // Remonta el formulario tras guardar para refrescar los ids de detalle y sus descuentos.
+  const version = String(leer(registro, 'actualizado_en') ?? 'nuevo');
   return (
     <FormularioDocumento
+      key={`presupuesto-${id ?? 'nuevo'}-${version}`}
       titulo="Presupuesto"
       listaHref="/ventas/presupuestos"
       registro={registro}

@@ -3,6 +3,7 @@
 const RUTAS = {
   definiciones: 'M4 5h16M4 12h16M4 19h10',
   compras: 'M3 4h2l2.4 11.2a1 1 0 0 0 1 .8h8.9a1 1 0 0 0 1-.76L21 8H6.2M9 20.5h.01M17 20.5h.01',
+  stock: 'M3 21V8l9-5 9 5v13M3 21h18M7 21v-7h4v7M13 21v-7h4v7M7 10h10',
   ventas: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
   contabilidad: 'M5 3h14v18H5zM8 7h8M8 11h8M8 15h5',
   ajustes:

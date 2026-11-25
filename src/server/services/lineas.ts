@@ -6,7 +6,15 @@ import { tienePermisoCtx, type Ctx } from '../lib/contexto';
 import { asegurar, ErrorNegocio } from '../lib/result';
 import { resolverDescuento } from './descuentos';
 
+export type DescuentoGuardado = {
+  gs: number;
+  origen: 'automatico' | 'manual' | 'ninguno';
+  id: number | null;
+};
+
 export type LineaEntrada = {
+  /** Detalle persistido que se está editando (no se usa al insertar). */
+  id?: number | null;
   detalleOrigenId?: number | null;
   articuloId: number;
   descripcion?: string | null;
@@ -15,6 +23,11 @@ export type LineaEntrada = {
   cantidad: number;
   precioUnitarioGs?: number | null;
   descuentoGs?: number | null;
+  /**
+   * Descuento ya pactado en el documento que se edita. El servicio lo conserva
+   * tal cual (snapshot) aunque el maestro de descuentos haya cambiado después.
+   */
+  descuentoGuardado?: DescuentoGuardado | null;
   tipoIva?: TipoIva | null;
 };
 
@@ -121,9 +134,14 @@ export async function prepararLineasVenta(
     }
     const bruto = Math.round(l.cantidad * precio);
 
-    // Descuento de referencia: el del origen prorrateado, o el automático vigente.
+    // Descuento: snapshot del documento editado, prorrateo del origen o automático vigente.
     let auto: { gs: number; id: number | null; origen: LineaPreparada['origen_descuento'] };
-    if (ref && precio === ref.precioUnitarioGs) {
+    if (l.descuentoGuardado) {
+      // Snapshot: si el usuario no envía un importe distinto, se conserva exactamente lo pactado
+      // aunque el descuento maestro se haya modificado o dado de baja después.
+      const g = l.descuentoGuardado;
+      auto = { gs: Math.min(bruto, Math.max(0, g.gs)), id: g.id, origen: g.origen };
+    } else if (ref && precio === ref.precioUnitarioGs) {
       // QA: prorrateo del descuento pactado. La porción que completa el saldo del ítem recibe el
       // remanente (descuento pactado − ya facturado) para que la suma nunca difiera del pactado.
       const pendiente = ref.cantidad - (ref.cantidadFacturada ?? 0);
@@ -156,20 +174,12 @@ export async function prepararLineasVenta(
     let descuentoId = auto.gs > 0 ? auto.id : null;
     if (l.descuentoGs != null && l.descuentoGs !== auto.gs) {
       if (l.descuentoGs === 0) {
+        // Quitar un descuento no requiere permiso.
         descuento = 0;
         origen = 'ninguno';
         descuentoId = null;
       } else {
-        if (!tienePermisoCtx(ctx, 'ventas.descuento_manual')) {
-          throw new ErrorNegocio(`Línea ${i + 1} (${a.codigo}): el descuento manual requiere el permiso ventas.descuento_manual`);
-        }
         asegurar(l.descuentoGs <= bruto, `Línea ${i + 1}: el descuento supera el importe`);
-        const pct = bruto > 0 ? (l.descuentoGs / bruto) * 100 : 100;
-        if (pct > ctx.descuentoManualMaxPct + 1e-9) {
-          throw new ErrorNegocio(
-            `Línea ${i + 1} (${a.codigo}): descuento ${pct.toFixed(2)}% supera el máximo permitido (${ctx.descuentoManualMaxPct}%)`,
-          );
-        }
         descuento = l.descuentoGs;
         origen = 'manual';
         descuentoId = null;
@@ -177,6 +187,18 @@ export async function prepararLineasVenta(
     }
     // Si el origen era automático pero sin id (no debería), degradar a manual para cumplir el CHECK.
     if (origen === 'automatico' && descuentoId === null) origen = 'manual';
+    // Revalidar SIEMPRE el descuento manual (incluye snapshots) con el usuario que guarda/confirma.
+    if (origen === 'manual') {
+      if (!tienePermisoCtx(ctx, 'ventas.descuento_manual')) {
+        throw new ErrorNegocio(`Línea ${i + 1} (${a.codigo}): el descuento manual requiere el permiso ventas.descuento_manual`);
+      }
+      const pct = bruto > 0 ? (descuento / bruto) * 100 : 100;
+      if (pct > ctx.descuentoManualMaxPct + 1e-9) {
+        throw new ErrorNegocio(
+          `Línea ${i + 1} (${a.codigo}): descuento ${pct.toFixed(2)}% supera el máximo permitido (${ctx.descuentoManualMaxPct}%)`,
+        );
+      }
+    }
 
     const calc = calcularLinea({ cantidad: l.cantidad, precioUnitarioGs: precio, descuentoGs: descuento, tipoIva: a.tipo_iva });
     out.push({

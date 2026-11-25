@@ -50,7 +50,13 @@ export async function buscarArticulosUI(q: string) {
 export async function referencialesUI() {
   return seguro(() => listarReferenciales(), null as unknown);
 }
-export async function resolverDescuentoUI(args: { articuloId: number; cantidad: number; fecha: string; sucursalId?: number }) {
+export async function resolverDescuentoUI(args: {
+  articuloId: number;
+  cantidad: number;
+  fecha: string;
+  sucursalId?: number;
+  precioUnitarioGs?: number;
+}) {
   return seguro(() => resolverDescuento(args), null as unknown);
 }
 export async function pedidosPendientesUI(proveedorId?: number) {

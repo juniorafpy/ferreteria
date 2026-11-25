@@ -3,7 +3,7 @@
 import { MoneyInput } from '@/components/ui/Campos';
 import { BadgeEstado } from '@/components/ui/Badge';
 import { leer, leerPrimero, num, texto, type Fila } from '@/lib/ui/datos';
-import { formatoFecha, formatoGs, formatoNumeroFactura } from '@/lib/ui/formato';
+import { formatoFecha, formatoGs, formatoNumeroFactura, hoyISO } from '@/lib/ui/formato';
 
 /** Selección de cuentas (a cobrar / a pagar) con monto a aplicar por cuenta. */
 export function TablaAplicacion({
@@ -53,7 +53,7 @@ export function TablaAplicacion({
             const id = texto(leer(c, 'id'));
             const saldo = num(leer(c, 'saldo_gs'));
             const sel = (aplicado[id] ?? 0) > 0;
-            const vencida = texto(leer(c, 'fecha_vencimiento')) < new Date().toISOString().slice(0, 10);
+            const vencida = texto(leer(c, 'fecha_vencimiento')) < hoyISO();
             const doc =
               texto(leerPrimero(c, 'numero_completo', 'numero_comprobante', 'numero_factura')) ||
               formatoNumeroFactura(leerPrimero(c, 'establecimiento', 'factura.establecimiento'), leerPrimero(c, 'punto_expedicion', 'factura.punto_expedicion'), leerPrimero(c, 'numero', 'factura.numero')) ||

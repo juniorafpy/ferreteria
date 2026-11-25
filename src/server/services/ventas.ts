@@ -69,7 +69,42 @@ async function clienteDe(tx: DbLike, ctx: Ctx, clienteId: number) {
 
 export async function guardarPresupuesto(tx: DbLike, ctx: Ctx, d: PresupuestoInput) {
   if (d.clienteId) await clienteDe(tx, ctx, d.clienteId);
-  const { lineas, totales } = await prepararLineasVenta(tx, ctx, { fecha: d.fecha, sucursalId: ctx.sucursalId, lineas: d.detalles });
+
+  // Al editar, recuperar los detalles persistidos para conservar el descuento pactado
+  // (snapshot). No se vuelve a resolver el maestro si la línea ya existía.
+  let presupuestoExistente: typeof presupuestos.$inferSelect | null = null;
+  const guardados = new Map<number, typeof presupuestoDetalles.$inferSelect>();
+  if (d.id) {
+    const [p] = await tx
+      .select()
+      .from(presupuestos)
+      .where(and(eq(presupuestos.id, d.id), eq(presupuestos.empresa_id, ctx.empresaId)))
+      .for('update');
+    asegurar(p, 'Presupuesto inexistente');
+    asegurar(p.estado === 'borrador', 'Solo se editan presupuestos en borrador');
+    presupuestoExistente = p;
+    const det = await tx.select().from(presupuestoDetalles).where(eq(presupuestoDetalles.presupuesto_id, p.id));
+    for (const l of det) guardados.set(l.id, l);
+  }
+
+  const lineasEntrada = d.detalles.map((l) => {
+    const guardado = l.id ? guardados.get(l.id) : undefined;
+    if (!guardado || guardado.articulo_id !== l.articuloId) return l;
+    return {
+      ...l,
+      descuentoGuardado: {
+        gs: guardado.descuento_gs,
+        origen: guardado.origen_descuento,
+        id: guardado.descuento_id,
+      },
+    };
+  });
+
+  const { lineas, totales } = await prepararLineasVenta(tx, ctx, {
+    fecha: d.fecha,
+    sucursalId: ctx.sucursalId,
+    lineas: lineasEntrada,
+  });
   const dias = Number((await parametro(tx, ctx, 'ventas.validez_presupuesto_dias')) ?? 15) || 15;
   const cabecera = {
     fecha: d.fecha,
@@ -81,17 +116,10 @@ export async function guardarPresupuesto(tx: DbLike, ctx: Ctx, d: PresupuestoInp
     ...totalesAColumnas(totales),
   };
   let id: number;
-  if (d.id) {
-    const [p] = await tx
-      .select()
-      .from(presupuestos)
-      .where(and(eq(presupuestos.id, d.id), eq(presupuestos.empresa_id, ctx.empresaId)))
-      .for('update');
-    asegurar(p, 'Presupuesto inexistente');
-    asegurar(p.estado === 'borrador', 'Solo se editan presupuestos en borrador');
-    await tx.update(presupuestos).set(cabecera).where(eq(presupuestos.id, p.id));
-    await tx.delete(presupuestoDetalles).where(eq(presupuestoDetalles.presupuesto_id, p.id));
-    id = p.id;
+  if (presupuestoExistente) {
+    await tx.update(presupuestos).set(cabecera).where(eq(presupuestos.id, presupuestoExistente.id));
+    await tx.delete(presupuestoDetalles).where(eq(presupuestoDetalles.presupuesto_id, presupuestoExistente.id));
+    id = presupuestoExistente.id;
   } else {
     const numero = await siguienteNumero(tx, 'presupuestos', presupuestos, ctx.empresaId, ctx.sucursalId);
     const [p] = await tx
@@ -128,12 +156,15 @@ export async function confirmarPresupuesto(tx: DbLike, ctx: Ctx, id: number) {
     fecha: p.fecha,
     sucursalId: p.sucursal_id,
     lineas: det.map((l) => ({
+      id: l.id,
       articuloId: l.articulo_id,
       descripcion: l.descripcion,
       unidadMedidaId: l.unidad_medida_id,
       cantidad: l.cantidad,
       precioUnitarioGs: l.precio_unitario_gs,
       descuentoGs: l.descuento_gs,
+      // Snapshot: confirmar no re-resuelve el maestro; solo revalida permisos/tope manuales.
+      descuentoGuardado: { gs: l.descuento_gs, origen: l.origen_descuento, id: l.descuento_id },
     })),
   });
   await tx.delete(presupuestoDetalles).where(eq(presupuestoDetalles.presupuesto_id, id));
@@ -294,11 +325,30 @@ export async function guardarFacturaVenta(tx: DbLike, ctx: Ctx, d: FacturaVentaI
     plazo = d.plazoDias ?? (cp?.condicion === 'credito' ? cp.dias_plazo : 30);
   }
 
+  // Al editar un borrador, conservar el descuento ya pactado en cada línea.
+  const guardadosFactura = new Map<number, typeof facturaVentaDetalles.$inferSelect>();
+  if (d.id) {
+    const det = await tx.select().from(facturaVentaDetalles).where(eq(facturaVentaDetalles.factura_venta_id, d.id));
+    for (const l of det) guardadosFactura.set(l.id, l);
+  }
+  const lineasEntrada = d.detalles.map((l) => {
+    const guardado = l.id ? guardadosFactura.get(l.id) : undefined;
+    if (!guardado || guardado.articulo_id !== l.articuloId) return l;
+    return {
+      ...l,
+      descuentoGuardado: {
+        gs: guardado.descuento_gs,
+        origen: guardado.origen_descuento,
+        id: guardado.descuento_id,
+      },
+    };
+  });
+
   const refs = await referenciasPresupuesto(tx, presupuesto?.id);
   const { lineas, totales } = await prepararLineasVenta(tx, ctx, {
     fecha,
     sucursalId: ctx.sucursalId,
-    lineas: d.detalles,
+    lineas: lineasEntrada,
     referencias: refs,
   });
   const receptor = await snapshotReceptor(tx, ctx, clienteId);
@@ -452,6 +502,7 @@ export async function confirmarFacturaVenta(tx: DbLike, ctx: Ctx, id: number) {
     sucursalId: f0.sucursal_id,
     referencias: refs,
     lineas: det0.map((l) => ({
+      id: l.id,
       detalleOrigenId: l.detalle_origen_id,
       articuloId: l.articulo_id,
       descripcion: l.descripcion,
@@ -459,6 +510,8 @@ export async function confirmarFacturaVenta(tx: DbLike, ctx: Ctx, id: number) {
       cantidad: l.cantidad,
       precioUnitarioGs: l.precio_unitario_gs,
       descuentoGs: l.descuento_gs,
+      // Snapshot: el descuento del borrador no cambia si el maestro se modificó después.
+      descuentoGuardado: { gs: l.descuento_gs, origen: l.origen_descuento, id: l.descuento_id },
     })),
   });
   asegurar(totales.totalGs > 0, 'La factura no tiene importe');

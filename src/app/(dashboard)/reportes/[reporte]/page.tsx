@@ -60,7 +60,7 @@ function columnasDe(resultado: unknown, filas: Fila[]): ColumnaDef[] {
   return Object.keys(primera).map((k) => ({
     clave: k,
     titulo: k.replace(/_/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2'),
-    tipo: /gs$|Gs$|monto|total|saldo|debe|haber/i.test(k) ? 'gs' : /cantidad/i.test(k) ? 'cantidad' : /fecha/i.test(k) ? 'fecha' : 'texto',
+    tipo: /gs$|Gs$|monto|total|saldo|debe|haber/i.test(k) ? 'gs' : /cantidad/i.test(k) ? 'cantidad' : /fecha|vencimiento|emision/i.test(k) ? 'fecha' : 'texto',
   }));
 }
 

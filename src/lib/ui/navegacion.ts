@@ -2,7 +2,7 @@
 
 export type ItemMenu = { titulo: string; href: string; permiso?: string; palabras?: string };
 export type ModuloMenu = { id: string; titulo: string; icono: IconoModulo; items: ItemMenu[] };
-export type IconoModulo = 'definiciones' | 'compras' | 'ventas' | 'contabilidad' | 'ajustes' | 'reportes';
+export type IconoModulo = 'definiciones' | 'compras' | 'stock' | 'ventas' | 'contabilidad' | 'ajustes' | 'reportes';
 
 export const MENU: ModuloMenu[] = [
   {
@@ -29,6 +29,18 @@ export const MENU: ModuloMenu[] = [
       { titulo: 'Recepciones', href: '/compras/recepciones', palabras: 'ingreso mercaderia' },
       { titulo: 'Cuentas a pagar', href: '/compras/cuentas-pagar' },
       { titulo: 'Órdenes de pago', href: '/compras/ordenes-pago', palabras: 'pagos' },
+    ],
+  },
+  {
+    id: 'stock',
+    titulo: 'Stock',
+    icono: 'stock',
+    items: [
+      { titulo: 'Inventario físico', href: '/stock/inventarios', palabras: 'conteo toma fisica diferencias merma sobrante' },
+      { titulo: 'Consulta de stock', href: '/ajustes/stock', palabras: 'existencias inventario bajo minimo deposito' },
+      { titulo: 'Ajustes de stock', href: '/ajustes/ajustes-stock', palabras: 'merma sobrante' },
+      { titulo: 'Transferencias', href: '/ajustes/transferencias', palabras: 'depositos sucursales envio recepcion' },
+      { titulo: 'Kardex', href: '/reportes/kardex', palabras: 'movimientos historial entradas salidas' },
     ],
   },
   {
@@ -60,9 +72,6 @@ export const MENU: ModuloMenu[] = [
     items: [
       { titulo: 'Empresas', href: '/ajustes/empresas' },
       { titulo: 'Sucursales', href: '/ajustes/sucursales', palabras: 'establecimientos timbrados puntos expedicion sifen' },
-      { titulo: 'Consulta de stock', href: '/ajustes/stock', palabras: 'existencias inventario' },
-      { titulo: 'Ajustes de stock', href: '/ajustes/ajustes-stock', palabras: 'merma sobrante' },
-      { titulo: 'Transferencias', href: '/ajustes/transferencias' },
       { titulo: 'Usuarios', href: '/ajustes/usuarios' },
       { titulo: 'Roles y permisos', href: '/ajustes/roles' },
       { titulo: 'Parámetros', href: '/ajustes/parametros' },

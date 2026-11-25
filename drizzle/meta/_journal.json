@@ -15,6 +15,20 @@
       "when": 1795372582324,
       "tag": "0001_triggers_integridad",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795571722954,
+      "tag": "0002_clammy_omega_red",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1795572234703,
+      "tag": "0003_rare_guardsmen",
+      "breakpoints": true
     }
   ]
 }

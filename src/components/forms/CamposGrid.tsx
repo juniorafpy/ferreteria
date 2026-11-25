@@ -162,7 +162,7 @@ export function CamposGrid({
             );
             break;
           case 'fecha':
-            control = <DateInput {...comun} value={texto(val).slice(0, 10)} onChange={(s) => onCambiar(c.clave, s)} />;
+            control = <DateInput {...comun} value={texto(val)} onChange={(s) => onCambiar(c.clave, s)} />;
             break;
           case 'select':
             control = (

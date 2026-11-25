@@ -138,6 +138,30 @@ export const ajusteStockInput = z.object({
 });
 export type AjusteStockInput = z.infer<typeof ajusteStockInput>;
 
+/** Cantidad contada en inventario físico: puede ser 0 (artículo faltante). */
+const cantidadContada = z
+  .number()
+  .nonnegative('La cantidad contada no puede ser negativa')
+  .max(99_999_999_999, 'Cantidad fuera de rango');
+
+export const inventarioFisicoInput = z.object({
+  id: id.nullish(),
+  fecha,
+  depositoId: id,
+  observacion: textoOpt(2000),
+  detalles: z
+    .array(
+      z.object({
+        articuloId: id,
+        cantidadContada,
+        observacion: textoOpt(255),
+      }),
+    )
+    .min(1, 'Agregue al menos un artículo')
+    .max(5000, 'El conteo supera el máximo de 5000 líneas'),
+});
+export type InventarioFisicoInput = z.infer<typeof inventarioFisicoInput>;
+
 export const transferenciaInput = z
   .object({
     id: id.nullish(),

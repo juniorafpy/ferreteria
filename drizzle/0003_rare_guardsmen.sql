@@ -1,0 +1,1 @@
+ALTER TABLE "inventario_fisico_detalles" ADD CONSTRAINT "inventario_fisico_detalles_cant" CHECK ("inventario_fisico_detalles"."cantidad_sistema" >= 0 AND "inventario_fisico_detalles"."cantidad_contada" >= 0);

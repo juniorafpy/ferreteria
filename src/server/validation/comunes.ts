@@ -57,6 +57,8 @@ export type FiltroListado = z.infer<typeof filtroListado>;
 
 /** Línea comercial genérica (presupuesto / factura de venta / OC / factura de compra). */
 export const lineaComercial = z.object({
+  /** Id del detalle existente al editar (permite conservar precio/descuento pactados). */
+  id: id.nullish(),
   /** Detalle origen (pedido/OC/presupuesto) cuando se importa. */
   detalleOrigenId: id.nullish(),
   articuloId: id,

@@ -2,11 +2,14 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { getSesion } from '@/server/auth/session';
 import { aResultado } from '@/server/lib/accion';
 import { ejecutarReporte, type FiltroReporteEntrada } from '@/server/queries/reportes';
+import { formatoFecha, formatoFechaHora } from '@/lib/ui/formato';
 
 export const dynamic = 'force-dynamic';
 
-const celda = (v: unknown): string => {
+const celda = (v: unknown, tipo?: string): string => {
   if (v === null || v === undefined) return '';
+  if (tipo === 'fecha') return formatoFecha(v);
+  if (tipo === 'fechaHora') return formatoFechaHora(v);
   const s = v instanceof Date ? v.toISOString() : String(v);
   return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
@@ -44,9 +47,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ repo
   if (!rep) return NextResponse.json({ error: `Reporte desconocido: ${reporte}` }, { status: 404 });
 
   const lineas = [rep.columnas.map((c) => celda(c.label)).join(';')];
-  for (const f of rep.filas) lineas.push(rep.columnas.map((c) => celda((f as Record<string, unknown>)[c.key])).join(';'));
+  for (const f of rep.filas) lineas.push(rep.columnas.map((c) => celda((f as Record<string, unknown>)[c.key], c.tipo)).join(';'));
   if (Object.keys(rep.totales).length) {
-    lineas.push(rep.columnas.map((c, i) => (i === 0 ? 'TOTALES' : celda(rep.totales[c.key]))).join(';'));
+    lineas.push(rep.columnas.map((c, i) => (i === 0 ? 'TOTALES' : celda(rep.totales[c.key], c.tipo))).join(';'));
   }
   const nombre = `${reporte}_${filtro.desde ?? ''}_${filtro.hasta ?? ''}.csv`.replace(/[^\w.-]/g, '');
   return new NextResponse('﻿' + lineas.join('\r\n'), {

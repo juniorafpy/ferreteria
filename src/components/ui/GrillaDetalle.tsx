@@ -202,24 +202,37 @@ export function GrillaDetalle({
   });
 
   const actualizar = (key: string, cambio: (l: LineaDetalle) => LineaDetalle) => {
-    onCambiar(ref.current.map((l) => (l.key === key ? recalcular(cambio(l)) : l)));
+    // Mantener la referencia sincronizada: las acciones asíncronas (descuento automático)
+    // necesitan ver el artículo/cantidad recién asignados sin esperar al re-render.
+    const nuevas = ref.current.map((l) => (l.key === key ? recalcular(cambio(l)) : l));
+    ref.current = nuevas;
+    onCambiar(nuevas);
   };
 
-  async function aplicarDescuentoAuto(key: string) {
+  async function aplicarDescuentoAuto(
+    key: string,
+    datos?: { articuloId?: number | null; cantidad?: number; precioUnitarioGs?: number },
+  ) {
     if (!conDescuento) return;
     const l = ref.current.find((x) => x.key === key);
-    if (!l || !l.articuloId || l.origenDescuento === 'manual') return;
+    if (!l) return;
+    const articuloId = datos?.articuloId ?? l.articuloId;
+    const cantidad = datos?.cantidad ?? l.cantidad;
+    const precioUnitarioGs = datos?.precioUnitarioGs ?? l.precioUnitarioGs;
+    if (!articuloId || l.origenDescuento === 'manual') return;
     const r = await resolverDescuentoUI({
-      articuloId: l.articuloId,
-      cantidad: l.cantidad,
+      articuloId,
+      cantidad,
       fecha: fecha ?? hoyISO(),
       sucursalId: sesion?.sucursalId,
+      precioUnitarioGs,
     });
     const actual = ref.current.find((x) => x.key === key);
-    if (!actual || actual.origenDescuento === 'manual') return;
-    const d = num(leerPrimero(r, 'descuentoGs', 'descuento_gs'));
+    // Ignorar respuestas viejas si el usuario ya cambió el artículo o puso un descuento manual.
+    if (!actual || actual.articuloId !== articuloId || actual.origenDescuento === 'manual') return;
+    const d = r ? num(leerPrimero(r, 'descuentoGs', 'descuento_gs')) : 0;
     actualizar(key, (x) =>
-      r && d > 0
+      d > 0
         ? {
             ...x,
             descuentoGs: d,
@@ -227,7 +240,7 @@ export function GrillaDetalle({
             descuentoId: numONulo(leerPrimero(r, 'descuentoId', 'descuento_id')),
             descuentoNombre: [texto(leer(r, 'codigo')), texto(leer(r, 'nombre'))].filter(Boolean).join(' · '),
           }
-        : { ...x, descuentoGs: 0, origenDescuento: 'ninguno', descuentoId: null },
+        : { ...x, descuentoGs: 0, origenDescuento: 'ninguno', descuentoId: null, descuentoNombre: undefined },
     );
   }
 
@@ -236,20 +249,29 @@ export function GrillaDetalle({
       precio === 'venta'
         ? num(leerPrimero(a, 'precio_venta_gs', 'precio_gs', 'precio'))
         : num(leerPrimero(a, 'ultimo_costo_gs', 'costo_promedio_gs', 'costo_referencia_gs'));
+    const articuloId = numONulo(leer(a, 'id'));
+    const anterior = ref.current.find((x) => x.key === key);
+    // Si se vuelve a elegir el mismo artículo, no se pisa un descuento ya pactado.
+    const conservar = anterior?.articuloId === articuloId && anterior.origenDescuento !== 'ninguno';
     actualizar(key, (l) => ({
       ...l,
-      articuloId: numONulo(leer(a, 'id')),
+      articuloId,
       codigo: texto(leer(a, 'codigo')),
       descripcion: texto(leer(a, 'descripcion')),
       unidadMedidaId: numONulo(leer(a, 'unidad_medida_id')),
       tipoIva: (texto(leer(a, 'tipo_iva')) || 'iva10') as TipoIva,
       precioUnitarioGs: precioArt,
       stock: numONulo(leerPrimero(a, 'stock_deposito', 'stock_sucursal', 'stock', 'stock_disponible', 'existencia')),
-      descuentoGs: l.origenDescuento === 'manual' ? l.descuentoGs : 0,
-      origenDescuento: l.origenDescuento === 'manual' ? 'manual' : 'ninguno',
-      descuentoId: null,
+      descuentoGs: conservar ? l.descuentoGs : 0,
+      origenDescuento: conservar ? l.origenDescuento : 'ninguno',
+      descuentoId: conservar ? l.descuentoId : null,
+      descuentoNombre: conservar ? l.descuentoNombre : undefined,
     }));
-    void aplicarDescuentoAuto(key);
+    if (!conservar) {
+      // Pasar el artículo recién elegido: la referencia ya está sincronizada, pero así se evita
+      // cualquier carrera con el estado de React.
+      void aplicarDescuentoAuto(key, { articuloId, cantidad: anterior?.cantidad ?? 1, precioUnitarioGs: precioArt });
+    }
   }
 
   async function buscarPorCodigo(key: string, q: string, fila: number) {
@@ -388,7 +410,9 @@ export function GrillaDetalle({
                         const n = parseDecimal(e.target.value);
                         if (n !== l.cantidad) {
                           actualizar(l.key, (x) => ({ ...x, cantidad: n }));
-                          void aplicarDescuentoAuto(l.key);
+                          // Solo las líneas nuevas recalculan el automático por cantidad.
+                          // Las ya guardadas conservan su descuento pactado (snapshot).
+                          if (!l.id) void aplicarDescuentoAuto(l.key, { cantidad: n });
                         }
                       }}
                       className={`${celdaInput} text-right tabular-nums ${excedePend ? 'text-peligro' : ''}`}

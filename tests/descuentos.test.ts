@@ -141,6 +141,69 @@ describe('descuentos automáticos', () => {
     assert.equal(d2.descuento_gs, 0);
     assert.equal(d2.origen_descuento, 'ninguno');
   });
+
+  test('editar/confirmar conserva el descuento pactado (snapshot) aunque cambie el maestro', async () => {
+    const cemento = await E.art('CO-0001');
+    const d = await nuevoDescuento({ articuloId: cemento.id, pct: 10, prioridad: 1 });
+    const p = await E.tx((t) =>
+      ventas.guardarPresupuesto(t, E.vendedor, {
+        fecha: E.hoy,
+        condicionOperacion: 'contado',
+        detalles: [{ articuloId: cemento.id, cantidad: 1 }],
+      }),
+    );
+    const [det0] = await E.db.select().from(s.presupuestoDetalles).where(eq(s.presupuestoDetalles.presupuesto_id, p.id));
+    assert.equal(det0.descuento_gs, 6_200);
+    assert.equal(det0.origen_descuento, 'automatico');
+
+    // El maestro cambia a 20% después de guardar el presupuesto.
+    const [desc0] = await E.db.select().from(s.descuentos).where(eq(s.descuentos.id, d.id));
+    await E.tx((t) =>
+      defs.guardarDescuento(t, E.admin, {
+        id: d.id,
+        codigo: desc0.codigo,
+        nombre: desc0.nombre,
+        tipo: 'porcentaje',
+        fechaDesde: desc0.fecha_desde,
+        fechaHasta: desc0.fecha_hasta,
+        prioridad: desc0.prioridad,
+        acumulable: false,
+        todasSucursales: true,
+        sucursalIds: [],
+        articulos: [{ articuloId: cemento.id, porcentaje: 20, cantidadMinima: 1, topeGs: null }],
+      }),
+    );
+    assert.equal((await resolver(cemento.id, 1))?.descuentoGs, 12_400);
+
+    // Editar enviando el id del detalle: conserva 6.200, no toma el 20% actual.
+    await E.tx((t) =>
+      ventas.guardarPresupuesto(t, E.vendedor, {
+        id: p.id,
+        fecha: E.hoy,
+        condicionOperacion: 'contado',
+        detalles: [{ id: det0.id, articuloId: cemento.id, cantidad: 1 }],
+      }),
+    );
+    const [det1] = await E.db.select().from(s.presupuestoDetalles).where(eq(s.presupuestoDetalles.presupuesto_id, p.id));
+    assert.equal(det1.descuento_gs, 6_200, 'el descuento pactado no se re-resuelve');
+    assert.equal(det1.origen_descuento, 'automatico');
+
+    // Confirmar tampoco lo cambia.
+    await E.tx((t) => ventas.confirmarPresupuesto(t, E.vendedor, p.id));
+    const [det2] = await E.db.select().from(s.presupuestoDetalles).where(eq(s.presupuestoDetalles.presupuesto_id, p.id));
+    assert.equal(det2.descuento_gs, 6_200);
+
+    // Un presupuesto nuevo sí toma el descuento vigente (20%).
+    const p2 = await E.tx((t) =>
+      ventas.guardarPresupuesto(t, E.vendedor, {
+        fecha: E.hoy,
+        condicionOperacion: 'contado',
+        detalles: [{ articuloId: cemento.id, cantidad: 1 }],
+      }),
+    );
+    const [det3] = await E.db.select().from(s.presupuestoDetalles).where(eq(s.presupuestoDetalles.presupuesto_id, p2.id));
+    assert.equal(det3.descuento_gs, 12_400);
+  });
 });
 
 describe('descuento manual (backend)', () => {

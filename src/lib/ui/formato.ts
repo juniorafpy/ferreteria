@@ -49,28 +49,88 @@ export function formatoPct(v: unknown): string {
   return `${fmtDecimal.format(n)} %`;
 }
 
-/** Fecha dd/mm/aaaa desde 'YYYY-MM-DD', ISO o Date. */
-export function formatoFecha(v: unknown): string {
-  if (!v) return '';
-  if (typeof v === 'string') {
-    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(v);
-    if (m) return `${m[3]}/${m[2]}/${m[1]}`;
-  }
-  const d = v instanceof Date ? v : new Date(String(v));
-  if (Number.isNaN(d.getTime())) return String(v);
-  const dd = String(d.getDate()).padStart(2, '0');
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  return `${dd}/${mm}/${d.getFullYear()}`;
+const dosDigitos = (n: number) => String(n).padStart(2, '0');
+
+/** Fecha YYYY-MM-DD en la zona de Paraguay (determinista servidor/navegador). */
+const fmtFechaPy = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'America/Asuncion',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+const fmtHoraPy = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'America/Asuncion',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+
+function fechaValida(anio: number, mes: number, dia: number): boolean {
+  if (!Number.isInteger(anio) || anio < 1 || mes < 1 || mes > 12 || dia < 1 || dia > 31) return false;
+  const d = new Date(Date.UTC(anio, mes - 1, dia));
+  return d.getUTCFullYear() === anio && d.getUTCMonth() === mes - 1 && d.getUTCDate() === dia;
 }
 
-/** Fecha y hora dd/mm/aaaa hh:mm. */
+/**
+ * Normaliza una fecha al ISO interno YYYY-MM-DD.
+ * Acepta Date, ISO (`2026-11-24` / `2026-11-24T...`), `dd/mm/aaaa`, `dd-mm-aaaa` y `ddmmaaaa`.
+ * Devuelve '' si no es una fecha válida.
+ */
+export function parseFecha(v: unknown): string {
+  if (v === null || v === undefined || v === '') return '';
+  if (v instanceof Date) return Number.isNaN(v.getTime()) ? '' : fmtFechaPy.format(v);
+  if (typeof v === 'number') {
+    const d = new Date(v);
+    return Number.isNaN(d.getTime()) ? '' : fmtFechaPy.format(d);
+  }
+  const s = String(v).trim();
+  // ISO: fecha sola o timestamp (con hora se usa la fecha en zona Paraguay).
+  let m = /^(\d{4})-(\d{2})-(\d{2})(?:[T\s].*)?$/.exec(s);
+  if (m) {
+    const anio = Number(m[1]);
+    const mes = Number(m[2]);
+    const dia = Number(m[3]);
+    if (!fechaValida(anio, mes, dia)) return '';
+    if (/[T\s]/.test(s)) {
+      const d = new Date(s);
+      if (!Number.isNaN(d.getTime())) return fmtFechaPy.format(d);
+    }
+    return `${m[1]}-${m[2]}-${m[3]}`;
+  }
+  // dd/mm/aaaa, dd-mm-aaaa, dd.mm.aaaa (año de 2 o 4 dígitos).
+  m = /^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{2}|\d{4})$/.exec(s);
+  if (m) {
+    const dia = Number(m[1]);
+    const mes = Number(m[2]);
+    const anio = m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3]);
+    return fechaValida(anio, mes, dia) ? `${anio}-${dosDigitos(mes)}-${dosDigitos(dia)}` : '';
+  }
+  // ddmmaaaa (lo que queda al tipear sin separadores).
+  m = /^(\d{2})(\d{2})(\d{4})$/.exec(s);
+  if (m) {
+    const dia = Number(m[1]);
+    const mes = Number(m[2]);
+    const anio = Number(m[3]);
+    return fechaValida(anio, mes, dia) ? `${m[3]}-${m[2]}-${m[1]}` : '';
+  }
+  return '';
+}
+
+/** Fecha dd/mm/aaaa desde 'YYYY-MM-DD', ISO, dd/mm/aaaa o Date. */
+export function formatoFecha(v: unknown): string {
+  const iso = parseFecha(v);
+  if (iso) return `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
+  return v ? String(v) : '';
+}
+
+/** Fecha y hora dd/mm/aaaa hh:mm (zona Paraguay). */
 export function formatoFechaHora(v: unknown): string {
   if (!v) return '';
+  if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v.trim())) return formatoFecha(v);
   const d = v instanceof Date ? v : new Date(String(v));
-  if (Number.isNaN(d.getTime())) return String(v);
-  const hh = String(d.getHours()).padStart(2, '0');
-  const mi = String(d.getMinutes()).padStart(2, '0');
-  return `${formatoFecha(d)} ${hh}:${mi}`;
+  if (Number.isNaN(d.getTime())) return formatoFecha(v);
+  return `${formatoFecha(d)} ${fmtHoraPy.format(d)}`;
 }
 
 /** Número de factura 001-001-0000001. */

@@ -9,7 +9,7 @@ Fuente de verdad del esquema: `src/db/schema/**` (solo lectura para ambos).
 | frontend | `src/components/**`, `src/lib/ui/**`, `src/app/(dashboard)/**`, `src/app/login/**`, `src/app/layout.tsx`, `src/app/page.tsx`, `src/app/globals.css` |
 
 ## Convenciones
-- Las **Server Actions** viven en `src/server/actions/<modulo>.ts` (con `"use server"`). Las **consultas de lectura** (para Server Components) viven en `src/server/queries/<modulo>.ts`. Módulos: `auth`, `definiciones`, `compras`, `ventas`, `caja`, `contabilidad`, `ajustes`, `reportes`.
+- Las **Server Actions** viven en `src/server/actions/<modulo>.ts` (con `"use server"`). Las **consultas de lectura** (para Server Components) viven en `src/server/queries/<modulo>.ts`. Módulos: `auth`, `definiciones`, `compras`, `ventas`, `caja`, `contabilidad`, `inventario`, `ajustes`, `reportes`.
 - Todo resultado de acción usa `ActionResult<T>` de `src/server/lib/result.ts`:
   ```ts
   export type ActionResult<T = void> =
@@ -23,6 +23,7 @@ Fuente de verdad del esquema: `src/db/schema/**` (solo lectura para ambos).
   - Acciones de sesión: `login`, `logout` y `cambiarContexto({ empresaId, sucursalId })` en `actions/auth.ts`.
 - Los permisos se verifican en el servidor con `requirePermiso(codigo)` (`src/server/auth/permisos.ts`). En la UI solo se ocultan o deshabilitan controles usando `sesion.permisos`.
 - Los montos se manejan como `number` entero en Gs. Las cantidades son `number` y las fechas son strings `YYYY-MM-DD`.
+- **Fechas en pantalla:** en toda la UI (listados, fichas, formularios y CSV) se muestran y se ingresan como `dd/mm/aaaa`. Usar `formatoFecha`/`formatoFechaHora` de `src/lib/ui/formato.ts` y el componente `DateInput` de `src/components/ui/Campos.tsx`. No usar `toLocaleDateString` ni `<input type="date">` directamente: el formato debe ser independiente del idioma del navegador.
 - Funciones puras compartidas que puede importar el frontend en Client Components, porque no tocan la BD:
   - `src/server/fiscal/iva.ts`: `calcularLinea({cantidad, precioUnitarioGs, descuentoGs, tipoIva})` → `{ totalLineaGs, ivaGs }`, y `calcularTotales(lineas)` → `{ gravada10Gs, gravada5Gs, exentaGs, iva10Gs, iva5Gs, totalIvaGs, totalDescuentoGs, totalGs }`.
   - `src/server/fiscal/ruc.ts`: `validarRuc(ruc, dv)`.
@@ -81,6 +82,11 @@ Las consultas reciben filtros opcionales; el contexto empresa/sucursal se toma s
   - Seguridad: `guardarUsuario`, `guardarRol` (permisos + `descuentoManualMaxPct`).
   - Sistema: `guardarParametros`.
   - Stock: `guardarAjusteStock`, `confirmarAjusteStock`, `anularAjusteStock`, `guardarTransferencia`, `enviarTransferencia`, `recibirTransferencia`, `anularTransferencia`.
+
+**inventario**
+- Queries: `listarInventariosFisicos(f)`, `obtenerInventarioFisico(id)`, `depositosInventario()`, `lineasInventario(depositoId, q?)`.
+- Actions: `guardarInventarioFisico`, `confirmarInventarioFisico`, `anularInventarioFisico`, `cargarLineasInventario`.
+- Flujo: el conteo se guarda en **borrador** con la existencia del sistema y la cantidad contada. Al confirmar se recalcula la diferencia contra el stock vigente y se generan hasta dos ajustes confirmados (`merma` y `sobrante`), cada uno con su kardex y asiento. Anular revierte los ajustes y asientos generados. Permisos: `inventario.fisico.gestionar` y `inventario.fisico.anular`.
 
 **reportes** (todos reciben `{ desde, hasta, sucursalId?, ... }` y devuelven `{ columnas, filas, totales }` o filas tipadas)
 - Compras: `libroCompras`, `comprasPorProveedor`, `comprasPorArticulo`, `historicoCostos({ articuloId? })`, `estadoCuentasPagar`.

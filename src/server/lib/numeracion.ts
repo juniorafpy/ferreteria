@@ -12,6 +12,7 @@ const CLAVES = {
   cobros: 202,
   ajustes_stock: 301,
   transferencias_stock: 302,
+  inventarios_fisicos: 303,
   asientos_contables: 401,
 } as const;
 

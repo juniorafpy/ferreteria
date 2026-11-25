@@ -154,6 +154,74 @@ export const ajusteStockDetalles = pgTable(
   ],
 );
 
+/* --------------------------- Inventario físico --------------------------- */
+
+/**
+ * Toma de inventario por depósito: se cargan las existencias del sistema, se
+ * registra la cantidad contada y al confirmar se generan los ajustes de
+ * merma/sobrante por las diferencias.
+ */
+export const inventariosFisicos = pgTable(
+  'inventarios_fisicos',
+  {
+    id: pk(),
+    ...ambito(),
+    numero: integer('numero').notNull(),
+    fecha: date('fecha', { mode: 'string' }).notNull(),
+    deposito_id: integer('deposito_id')
+      .notNull()
+      .references(() => depositos.id),
+    observacion: text('observacion'),
+    /** Cantidad de líneas del conteo. */
+    lineas: integer('lineas').notNull().default(0),
+    /** Líneas cuya cantidad contada difiere de la existencia del sistema. */
+    lineas_con_diferencia: integer('lineas_con_diferencia').notNull().default(0),
+    total_merma_gs: montoGs('total_merma_gs'),
+    total_sobrante_gs: montoGs('total_sobrante_gs'),
+    /** Ajustes generados al confirmar (uno por sentido). */
+    ajuste_merma_id: integer('ajuste_merma_id').references(() => ajustesStock.id),
+    ajuste_sobrante_id: integer('ajuste_sobrante_id').references(() => ajustesStock.id),
+    estado: estadoDocumentoEnum('estado').notNull().default('borrador'),
+    ...auditoriaDocumento(() => usuarios.id),
+  },
+  (t) => [
+    unique('inventarios_fisicos_numero_uq').on(t.empresa_id, t.sucursal_id, t.numero),
+    index('inventarios_fisicos_fecha_idx').on(t.empresa_id, t.sucursal_id, t.fecha),
+  ],
+);
+
+export const inventarioFisicoDetalles = pgTable(
+  'inventario_fisico_detalles',
+  {
+    id: pk(),
+    ...ambito(),
+    inventario_fisico_id: integer('inventario_fisico_id')
+      .notNull()
+      .references(() => inventariosFisicos.id, { onDelete: 'cascade' }),
+    linea: smallint('linea').notNull(),
+    articulo_id: integer('articulo_id')
+      .notNull()
+      .references(() => articulos.id),
+    /** Existencia del sistema al guardar/confirmar el conteo (unidad base). */
+    cantidad_sistema: cantidad('cantidad_sistema'),
+    /** Cantidad física contada (unidad base). */
+    cantidad_contada: cantidad('cantidad_contada'),
+    /** contada - sistema (positiva = sobrante, negativa = merma). */
+    diferencia: numeric('diferencia', { precision: 14, scale: 3, mode: 'number' }).notNull().default(0),
+    costo_unitario_gs: montoGs('costo_unitario_gs'),
+    observacion: varchar('observacion', { length: 255 }),
+  },
+  (t) => [
+    unique('inventario_fisico_detalles_linea_uq').on(t.inventario_fisico_id, t.linea),
+    unique('inventario_fisico_detalles_articulo_uq').on(t.inventario_fisico_id, t.articulo_id),
+    index('inventario_fisico_detalles_articulo_idx').on(t.articulo_id),
+    check(
+      'inventario_fisico_detalles_cant',
+      sql`${t.cantidad_sistema} >= 0 AND ${t.cantidad_contada} >= 0`,
+    ),
+  ],
+);
+
 /* ------------------------------ Transferencias ------------------------------ */
 
 /** sucursal_id = sucursal ORIGEN. */
@@ -222,6 +290,10 @@ export type AjusteStock = typeof ajustesStock.$inferSelect;
 export type NuevoAjusteStock = typeof ajustesStock.$inferInsert;
 export type AjusteStockDetalle = typeof ajusteStockDetalles.$inferSelect;
 export type NuevoAjusteStockDetalle = typeof ajusteStockDetalles.$inferInsert;
+export type InventarioFisico = typeof inventariosFisicos.$inferSelect;
+export type NuevoInventarioFisico = typeof inventariosFisicos.$inferInsert;
+export type InventarioFisicoDetalle = typeof inventarioFisicoDetalles.$inferSelect;
+export type NuevoInventarioFisicoDetalle = typeof inventarioFisicoDetalles.$inferInsert;
 export type TransferenciaStock = typeof transferenciasStock.$inferSelect;
 export type NuevaTransferenciaStock = typeof transferenciasStock.$inferInsert;
 export type TransferenciaStockDetalle = typeof transferenciaStockDetalles.$inferSelect;

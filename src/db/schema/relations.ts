@@ -25,6 +25,8 @@ import { descuentoArticulos, descuentos, descuentoSucursales } from './descuento
 import {
   ajustesStock,
   ajusteStockDetalles,
+  inventarioFisicoDetalles,
+  inventariosFisicos,
   kardex,
   stock,
   transferenciasStock,
@@ -624,6 +626,32 @@ export const ajustesStockRelations = relations(ajustesStock, ({ one, many }) => 
 export const ajusteStockDetallesRelations = relations(ajusteStockDetalles, ({ one }) => ({
   ajuste: one(ajustesStock, { fields: [ajusteStockDetalles.ajuste_stock_id], references: [ajustesStock.id] }),
   articulo: one(articulos, { fields: [ajusteStockDetalles.articulo_id], references: [articulos.id] }),
+}));
+
+export const inventariosFisicosRelations = relations(inventariosFisicos, ({ one, many }) => ({
+  empresa: one(empresas, { fields: [inventariosFisicos.empresa_id], references: [empresas.id] }),
+  sucursal: one(sucursales, { fields: [inventariosFisicos.sucursal_id], references: [sucursales.id] }),
+  deposito: one(depositos, { fields: [inventariosFisicos.deposito_id], references: [depositos.id] }),
+  creadoPor: one(usuarios, { fields: [inventariosFisicos.creado_por], references: [usuarios.id] }),
+  ajusteMerma: one(ajustesStock, {
+    fields: [inventariosFisicos.ajuste_merma_id],
+    references: [ajustesStock.id],
+    relationName: 'inventario_ajuste_merma',
+  }),
+  ajusteSobrante: one(ajustesStock, {
+    fields: [inventariosFisicos.ajuste_sobrante_id],
+    references: [ajustesStock.id],
+    relationName: 'inventario_ajuste_sobrante',
+  }),
+  detalles: many(inventarioFisicoDetalles),
+}));
+
+export const inventarioFisicoDetallesRelations = relations(inventarioFisicoDetalles, ({ one }) => ({
+  inventario: one(inventariosFisicos, {
+    fields: [inventarioFisicoDetalles.inventario_fisico_id],
+    references: [inventariosFisicos.id],
+  }),
+  articulo: one(articulos, { fields: [inventarioFisicoDetalles.articulo_id], references: [articulos.id] }),
 }));
 
 export const transferenciasStockRelations = relations(transferenciasStock, ({ one, many }) => ({

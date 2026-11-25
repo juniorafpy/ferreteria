@@ -1,14 +1,24 @@
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import type { DbLike } from '@/db';
-import { ajustesStock, ajusteStockDetalles, articulos, transferenciasStock, transferenciaStockDetalles } from '@/db/schema';
+import {
+  ajustesStock,
+  ajusteStockDetalles,
+  articulos,
+  inventariosFisicos,
+  inventarioFisicoDetalles,
+  transferenciasStock,
+  transferenciaStockDetalles,
+} from '@/db/schema';
 import type { Ctx } from '../lib/contexto';
 import { siguienteNumero } from '../lib/numeracion';
 import { asegurar } from '../lib/result';
-import type { AjusteStockInput, TransferenciaInput } from '../validation/ajustes';
+import type { AjusteStockInput, InventarioFisicoInput, TransferenciaInput } from '../validation/ajustes';
 import { generarAsiento, revertirAsientosDeOrigen } from './contabilidad';
 import { bloquearStock, obtenerDeposito, registrarEntrada, registrarSalida, stockActual } from './inventario';
 
 const ahora = () => new Date();
+const EPS = 1e-6;
+const r3 = (n: number) => Math.round(n * 1000) / 1000;
 
 async function articulosConStock(tx: DbLike, ctx: Ctx, ids: number[]) {
   const filas = await tx
@@ -174,6 +184,265 @@ export async function anularAjusteStock(tx: DbLike, ctx: Ctx, id: number, motivo
     .update(ajustesStock)
     .set({ estado: 'anulado', anulado_por: ctx.usuarioId, anulado_en: ahora(), motivo_anulacion: motivo })
     .where(eq(ajustesStock.id, id));
+  return { id };
+}
+
+/* ============================ Inventario físico ============================ */
+
+type LineaConteo = {
+  articuloId: number;
+  cantidad: number;
+  sistema: number;
+  costo: number;
+  observacion: string | null;
+};
+
+async function crearAjusteDesdeInventario(
+  tx: DbLike,
+  ctx: Ctx,
+  inv: typeof inventariosFisicos.$inferSelect,
+  tipo: 'merma' | 'sobrante',
+  lineas: LineaConteo[],
+) {
+  const numero = await siguienteNumero(tx, 'ajustes_stock', ajustesStock, ctx.empresaId, ctx.sucursalId);
+  const [a] = await tx
+    .insert(ajustesStock)
+    .values({
+      empresa_id: ctx.empresaId,
+      sucursal_id: ctx.sucursalId,
+      numero,
+      fecha: inv.fecha,
+      deposito_id: inv.deposito_id,
+      tipo_ajuste: tipo,
+      motivo: `Inventario físico N° ${inv.numero}`,
+      observacion: inv.observacion ?? null,
+      total_costo_gs: 0,
+      creado_por: ctx.usuarioId,
+    })
+    .returning({ id: ajustesStock.id });
+  await tx.insert(ajusteStockDetalles).values(
+    lineas.map((l, i) => ({
+      empresa_id: ctx.empresaId,
+      sucursal_id: ctx.sucursalId,
+      ajuste_stock_id: a.id,
+      linea: i + 1,
+      articulo_id: l.articuloId,
+      cantidad: l.cantidad,
+      cantidad_sistema: l.sistema,
+      costo_unitario_gs: l.costo,
+      total_costo_gs: Math.round(l.cantidad * l.costo),
+      observacion: l.observacion,
+    })),
+  );
+  await confirmarAjusteStock(tx, ctx, a.id);
+  const [confirmado] = await tx
+    .select({ total: ajustesStock.total_costo_gs })
+    .from(ajustesStock)
+    .where(eq(ajustesStock.id, a.id));
+  return { id: a.id, total: confirmado?.total ?? 0 };
+}
+
+/**
+ * Guarda el conteo en borrador. La existencia del sistema se toma en el momento
+ * de guardar; al confirmar se vuelve a recalcular contra el stock vigente.
+ */
+export async function guardarInventarioFisico(tx: DbLike, ctx: Ctx, d: InventarioFisicoInput) {
+  const dep = await obtenerDeposito(tx, ctx, d.depositoId);
+  asegurar(dep.sucursal_id === ctx.sucursalId, 'El depósito debe pertenecer a la sucursal actual');
+  const ids = d.detalles.map((x) => x.articuloId);
+  asegurar(new Set(ids).size === ids.length, 'Hay artículos repetidos en el conteo');
+  const arts = await articulosConStock(tx, ctx, ids);
+
+  const lineas: (LineaConteo & { linea: number })[] = [];
+  let conDiferencia = 0;
+  let totalMerma = 0;
+  let totalSobrante = 0;
+  for (const [i, l] of d.detalles.entries()) {
+    const a = arts.get(l.articuloId)!;
+    const contada = r3(l.cantidadContada);
+    if (!a.permite_decimales) asegurar(Number.isInteger(contada), `${a.codigo} no admite decimales`);
+    const s = await stockActual(tx, d.depositoId, l.articuloId);
+    const sistema = s ? r3(Number(s.cantidad)) : 0;
+    const diferencia = r3(contada - sistema);
+    const costo = s && s.costo_promedio_gs > 0 ? s.costo_promedio_gs : a.costo_referencia_gs;
+    if (Math.abs(diferencia) > EPS) {
+      conDiferencia++;
+      if (diferencia < 0) totalMerma += Math.round(-diferencia * costo);
+      else totalSobrante += Math.round(diferencia * costo);
+    }
+    lineas.push({
+      linea: i + 1,
+      articuloId: l.articuloId,
+      cantidad: contada,
+      sistema,
+      costo,
+      observacion: l.observacion ?? null,
+    });
+  }
+
+  const cabecera = {
+    fecha: d.fecha,
+    deposito_id: d.depositoId,
+    observacion: d.observacion ?? null,
+    lineas: lineas.length,
+    lineas_con_diferencia: conDiferencia,
+    total_merma_gs: totalMerma,
+    total_sobrante_gs: totalSobrante,
+  };
+  let id: number;
+  if (d.id) {
+    const [inv] = await tx
+      .select()
+      .from(inventariosFisicos)
+      .where(
+        and(
+          eq(inventariosFisicos.id, d.id),
+          eq(inventariosFisicos.empresa_id, ctx.empresaId),
+          eq(inventariosFisicos.sucursal_id, ctx.sucursalId),
+        ),
+      )
+      .for('update');
+    asegurar(inv, 'Inventario físico inexistente');
+    asegurar(inv.estado === 'borrador', 'Solo se editan inventarios en borrador');
+    await tx.update(inventariosFisicos).set(cabecera).where(eq(inventariosFisicos.id, inv.id));
+    await tx.delete(inventarioFisicoDetalles).where(eq(inventarioFisicoDetalles.inventario_fisico_id, inv.id));
+    id = inv.id;
+  } else {
+    const numero = await siguienteNumero(tx, 'inventarios_fisicos', inventariosFisicos, ctx.empresaId, ctx.sucursalId);
+    const [inv] = await tx
+      .insert(inventariosFisicos)
+      .values({ ...cabecera, empresa_id: ctx.empresaId, sucursal_id: ctx.sucursalId, numero, creado_por: ctx.usuarioId })
+      .returning({ id: inventariosFisicos.id });
+    id = inv.id;
+  }
+  await tx.insert(inventarioFisicoDetalles).values(
+    lineas.map((l) => ({
+      empresa_id: ctx.empresaId,
+      sucursal_id: ctx.sucursalId,
+      inventario_fisico_id: id,
+      linea: l.linea,
+      articulo_id: l.articuloId,
+      cantidad_sistema: l.sistema,
+      cantidad_contada: l.cantidad,
+      diferencia: r3(l.cantidad - l.sistema),
+      costo_unitario_gs: l.costo,
+      observacion: l.observacion,
+    })),
+  );
+  return { id };
+}
+
+/**
+ * Confirma el conteo: recalcula las diferencias contra el stock actual y genera
+ * los ajustes de merma y/o sobrante (confirmados, con kardex y asiento).
+ */
+export async function confirmarInventarioFisico(tx: DbLike, ctx: Ctx, id: number) {
+  const [inv] = await tx
+    .select()
+    .from(inventariosFisicos)
+    .where(
+      and(
+        eq(inventariosFisicos.id, id),
+        eq(inventariosFisicos.empresa_id, ctx.empresaId),
+        eq(inventariosFisicos.sucursal_id, ctx.sucursalId),
+      ),
+    )
+    .for('update');
+  asegurar(inv, 'Inventario físico inexistente');
+  asegurar(inv.estado === 'borrador', 'El inventario no está en borrador');
+  const det = await tx
+    .select()
+    .from(inventarioFisicoDetalles)
+    .where(eq(inventarioFisicoDetalles.inventario_fisico_id, id))
+    .orderBy(asc(inventarioFisicoDetalles.linea));
+  asegurar(det.length > 0, 'El inventario no tiene líneas');
+  await bloquearStock(
+    tx,
+    ctx,
+    det.map((l) => ({ depositoId: inv.deposito_id, articuloId: l.articulo_id })),
+  );
+
+  const mermas: LineaConteo[] = [];
+  const sobrantes: LineaConteo[] = [];
+  let conDiferencia = 0;
+  for (const l of det) {
+    const s = await stockActual(tx, inv.deposito_id, l.articulo_id);
+    const sistema = s ? r3(Number(s.cantidad)) : 0;
+    const contada = r3(Number(l.cantidad_contada));
+    const diferencia = r3(contada - sistema);
+    const costo = s && s.costo_promedio_gs > 0 ? s.costo_promedio_gs : l.costo_unitario_gs;
+    await tx
+      .update(inventarioFisicoDetalles)
+      .set({ cantidad_sistema: sistema, diferencia, costo_unitario_gs: costo })
+      .where(eq(inventarioFisicoDetalles.id, l.id));
+    if (Math.abs(diferencia) <= EPS) continue;
+    conDiferencia++;
+    const base = {
+      articuloId: l.articulo_id,
+      cantidad: Math.abs(diferencia),
+      sistema,
+      costo,
+      observacion: l.observacion,
+    };
+    if (diferencia < 0) mermas.push(base);
+    else sobrantes.push(base);
+  }
+
+  const ajusteMerma = mermas.length ? await crearAjusteDesdeInventario(tx, ctx, inv, 'merma', mermas) : null;
+  const ajusteSobrante = sobrantes.length ? await crearAjusteDesdeInventario(tx, ctx, inv, 'sobrante', sobrantes) : null;
+
+  await tx
+    .update(inventariosFisicos)
+    .set({
+      estado: 'confirmado',
+      lineas: det.length,
+      lineas_con_diferencia: conDiferencia,
+      total_merma_gs: ajusteMerma?.total ?? 0,
+      total_sobrante_gs: ajusteSobrante?.total ?? 0,
+      ajuste_merma_id: ajusteMerma?.id ?? null,
+      ajuste_sobrante_id: ajusteSobrante?.id ?? null,
+      confirmado_por: ctx.usuarioId,
+      confirmado_en: ahora(),
+    })
+    .where(eq(inventariosFisicos.id, id));
+  return {
+    id,
+    ajusteMermaId: ajusteMerma?.id ?? null,
+    ajusteSobranteId: ajusteSobrante?.id ?? null,
+  };
+}
+
+/** Anula el conteo; si estaba confirmado, revierte los ajustes generados. */
+export async function anularInventarioFisico(tx: DbLike, ctx: Ctx, id: number, motivo: string) {
+  const [inv] = await tx
+    .select()
+    .from(inventariosFisicos)
+    .where(
+      and(
+        eq(inventariosFisicos.id, id),
+        eq(inventariosFisicos.empresa_id, ctx.empresaId),
+        eq(inventariosFisicos.sucursal_id, ctx.sucursalId),
+      ),
+    )
+    .for('update');
+  asegurar(inv, 'Inventario físico inexistente');
+  asegurar(inv.estado !== 'anulado', 'El inventario ya está anulado');
+  if (inv.estado === 'confirmado') {
+    for (const ajusteId of [inv.ajuste_merma_id, inv.ajuste_sobrante_id]) {
+      if (!ajusteId) continue;
+      const [a] = await tx
+        .select({ estado: ajustesStock.estado })
+        .from(ajustesStock)
+        .where(and(eq(ajustesStock.id, ajusteId), eq(ajustesStock.empresa_id, ctx.empresaId)));
+      if (a?.estado === 'confirmado') {
+        await anularAjusteStock(tx, ctx, ajusteId, `Anulación inventario físico N° ${inv.numero}: ${motivo}`);
+      }
+    }
+  }
+  await tx
+    .update(inventariosFisicos)
+    .set({ estado: 'anulado', anulado_por: ctx.usuarioId, anulado_en: ahora(), motivo_anulacion: motivo })
+    .where(eq(inventariosFisicos.id, id));
   return { id };
 }
 

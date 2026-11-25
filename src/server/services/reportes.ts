@@ -15,6 +15,7 @@ import {
   facturaVentaDetalles,
   historicoCostos as historicoT,
   kardex as kardexT,
+  notasVenta,
   personas,
   planCuentas,
   presupuestoDetalles,
@@ -307,12 +308,57 @@ export async function libroVentas(db: DbLike, ctx: C, f: Filtro): Promise<Report
     .from(facturasVenta)
     .where(fvValida(ctx, f))
     .orderBy(asc(facturasVenta.fecha_emision), asc(facturasVenta.numero));
+  // Notas de crédito (restan) y de débito (suman) del período, como en el libro de la SET.
+  const signo = sql`case when ${notasVenta.tipo} = 'credito' then -1 else 1 end`;
+  const notas = await db
+    .select({
+      fecha: sql<string>`to_char(${fechaPy(notasVenta.fecha_emision)}, 'YYYY-MM-DD')`,
+      tipo: notasVenta.tipo,
+      numero: nroFactura(notasVenta.establecimiento, notasVenta.punto_expedicion, notasVenta.numero),
+      factura: nroFactura(facturasVenta.establecimiento, facturasVenta.punto_expedicion, facturasVenta.numero),
+      timbrado: notasVenta.timbrado,
+      cdc: notasVenta.cdc,
+      documento: sql<string>`${notasVenta.receptor_numero_documento} || coalesce('-' || ${notasVenta.receptor_dv}, '')`,
+      cliente: notasVenta.receptor_razon_social,
+      base_10_gs: sql<number>`${signo} * (${notasVenta.gravada_10_gs} - ${notasVenta.iva_10_gs})`.mapWith(Number),
+      iva_10_gs: sql<number>`${signo} * ${notasVenta.iva_10_gs}`.mapWith(Number),
+      base_5_gs: sql<number>`${signo} * (${notasVenta.gravada_5_gs} - ${notasVenta.iva_5_gs})`.mapWith(Number),
+      iva_5_gs: sql<number>`${signo} * ${notasVenta.iva_5_gs}`.mapWith(Number),
+      exenta_gs: sql<number>`${signo} * ${notasVenta.exenta_gs}`.mapWith(Number),
+      total_gs: sql<number>`${signo} * ${notasVenta.total_gs}`.mapWith(Number),
+      estado_sifen: notasVenta.estado_sifen,
+      emitida: notasVenta.fecha_emision,
+    })
+    .from(notasVenta)
+    .innerJoin(facturasVenta, eq(facturasVenta.id, notasVenta.factura_venta_id))
+    .where(
+      and(
+        eq(notasVenta.empresa_id, ctx.empresaId),
+        filtroSuc(notasVenta.sucursal_id, ctx, f),
+        eq(notasVenta.estado, 'confirmado'),
+        sql`${fechaPy(notasVenta.fecha_emision)} between ${f.desde}::date and ${f.hasta}::date`,
+        f.clienteId ? eq(notasVenta.cliente_id, f.clienteId) : undefined,
+      ),
+    );
+  const filasFacturas = filas.map((x) => ({ ...x, tipo_comprobante: 'Factura', documento_asociado: null as string | null }));
+  const filasNotas = notas.map(({ tipo, numero, factura, emitida: _e, ...x }) => ({
+    ...x,
+    comprobante: numero,
+    condicion: null as string | null,
+    tipo_comprobante: tipo === 'credito' ? 'Nota de crédito' : 'Nota de débito',
+    documento_asociado: factura,
+  }));
+  const todas = [...filasFacturas, ...filasNotas].sort((a, b) =>
+    a.fecha === b.fecha ? String(a.comprobante).localeCompare(String(b.comprobante)) : a.fecha < b.fecha ? -1 : 1,
+  );
   const montos = ['base_10_gs', 'iva_10_gs', 'base_5_gs', 'iva_5_gs', 'exenta_gs', 'total_gs'];
   return {
     titulo: 'Libro IVA Ventas',
     columnas: [
       col('fecha', 'Fecha', 'fecha'),
+      col('tipo_comprobante', 'Tipo'),
       col('comprobante', 'Comprobante'),
+      col('documento_asociado', 'Doc. asociado'),
       col('timbrado', 'Timbrado'),
       col('documento', 'RUC / CI'),
       col('cliente', 'Cliente'),
@@ -325,8 +371,8 @@ export async function libroVentas(db: DbLike, ctx: C, f: Filtro): Promise<Report
       col('total_gs', 'Total', 'monto'),
       col('estado_sifen', 'SIFEN'),
     ],
-    filas,
-    totales: totalizar(filas, montos),
+    filas: todas,
+    totales: totalizar(todas, montos),
   };
 }
 

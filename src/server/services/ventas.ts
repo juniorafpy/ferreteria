@@ -12,6 +12,7 @@ import {
   facturasVenta,
   facturaVentaDetalles,
   kardex,
+  notasVenta,
   numeracionesDocumento,
   paises,
   parametrosGenerales,
@@ -249,7 +250,7 @@ export async function sesionAbiertaDe(tx: DbLike, ctx: Ctx) {
   return s ?? null;
 }
 
-async function snapshotReceptor(tx: DbLike, ctx: Ctx, clienteId: number | null) {
+export async function snapshotReceptor(tx: DbLike, ctx: Ctx, clienteId: number | null) {
   if (!clienteId) {
     const [inn] = await tx.select().from(tiposDocumento).where(eq(tiposDocumento.codigo, 'INN'));
     return {
@@ -423,7 +424,14 @@ export async function crearFacturaDesdePresupuesto(tx: DbLike, ctx: Ctx, presupu
   });
 }
 
-async function siguienteNumeroFactura(tx: DbLike, ctx: Ctx, puntoPreferido: number | null, fecha: string) {
+/** Siguiente número fiscal (timbrado vigente + numeración activa, FOR UPDATE) para el tipo de documento. */
+export async function siguienteNumeroFiscal(
+  tx: DbLike,
+  ctx: Ctx,
+  puntoPreferido: number | null,
+  fecha: string,
+  tipoDocumento: 'factura' | 'nota_credito' | 'nota_debito' = 'factura',
+) {
   const candidatos = await tx
     .select({
       id: numeracionesDocumento.id,
@@ -435,7 +443,7 @@ async function siguienteNumeroFactura(tx: DbLike, ctx: Ctx, puntoPreferido: numb
       and(
         eq(numeracionesDocumento.empresa_id, ctx.empresaId),
         eq(numeracionesDocumento.sucursal_id, ctx.sucursalId),
-        eq(numeracionesDocumento.tipo_documento, 'factura'),
+        eq(numeracionesDocumento.tipo_documento, tipoDocumento),
         eq(numeracionesDocumento.estado, 'activo'),
         eq(timbrados.estado, 'activo'),
         lte(timbrados.fecha_inicio_vigencia, fecha),
@@ -444,7 +452,8 @@ async function siguienteNumeroFactura(tx: DbLike, ctx: Ctx, puntoPreferido: numb
     )
     .orderBy(asc(numeracionesDocumento.id));
   const elegido = candidatos.find((c) => c.puntoId === puntoPreferido) ?? candidatos[0];
-  asegurar(elegido, 'No hay timbrado vigente / numeración activa para facturar en esta sucursal');
+  const nombreDoc = { factura: 'facturar', nota_credito: 'emitir notas de crédito', nota_debito: 'emitir notas de débito' }[tipoDocumento];
+  asegurar(elegido, `No hay timbrado vigente / numeración activa para ${nombreDoc} en esta sucursal`);
   const [n] = await tx.select().from(numeracionesDocumento).where(eq(numeracionesDocumento.id, elegido.id)).for('update');
   const numero = Math.max(n.numero_actual, n.numero_desde - 1) + 1;
   asegurar(numero <= n.numero_hasta, 'Se agotó el rango de numeración del timbrado');
@@ -582,7 +591,7 @@ export async function confirmarFacturaVenta(tx: DbLike, ctx: Ctx, id: number) {
 
   // 6) Numeración correlativa
   const sesion = await sesionAbiertaDe(tx, ctx);
-  const num = await siguienteNumeroFactura(tx, ctx, sesion?.caja.punto_expedicion_id ?? null, fecha);
+  const num = await siguienteNumeroFiscal(tx, ctx, sesion?.caja.punto_expedicion_id ?? null, fecha);
   const fNumerada = {
     ...f0,
     ...receptor,
@@ -721,9 +730,18 @@ export async function anularFacturaVenta(
     return { id };
   }
   asegurar(f.estado === 'confirmado', 'La factura ya está anulada');
+  const [conNota] = await tx
+    .select({ id: notasVenta.id })
+    .from(notasVenta)
+    .where(and(eq(notasVenta.factura_venta_id, id), eq(notasVenta.estado, 'confirmado')))
+    .limit(1);
+  asegurar(!conNota, 'La factura tiene notas de crédito/débito confirmadas: anule primero las notas');
 
   // Cuentas a cobrar sin cobros
-  const cxc = await tx.select().from(cuentasCobrar).where(eq(cuentasCobrar.factura_venta_id, id)).orderBy(asc(cuentasCobrar.id)).for('update');
+  // Las cuentas ya anuladas (p. ej. de una nota de débito anulada) no cuentan.
+  const cxc = (
+    await tx.select().from(cuentasCobrar).where(eq(cuentasCobrar.factura_venta_id, id)).orderBy(asc(cuentasCobrar.id)).for('update')
+  ).filter((c) => c.estado !== 'anulado');
   const [conCobro] = await tx
     .select({ id: cobroDetalles.id })
     .from(cobroDetalles)

@@ -1,9 +1,10 @@
+import Link from 'next/link';
 import { obtenerFacturaVenta } from '@/server/queries/ventas';
 import { anularFacturaVenta, confirmarFacturaVenta, guardarFacturaVenta } from '@/server/actions/ventas';
 import { FormularioDocumento } from '@/components/forms/FormularioDocumento';
 import { NoEncontrado } from '@/components/ui/Pagina';
 import { docsRel, PanelDocumentosRelacionados } from '@/components/ui/PanelDocumentosRelacionados';
-import { leer } from '@/lib/ui/datos';
+import { comoFilas, leer } from '@/lib/ui/datos';
 import { formatoNumeroFactura } from '@/lib/ui/formato';
 import { cargarCatalogos, OPC_CONDICION } from '../../../_lib/catalogos';
 import { cargarFicha, idRuta, type PropsFicha } from '../../../_lib/pagina';
@@ -15,6 +16,8 @@ export default async function FichaFacturaVenta({ params }: PropsFicha) {
   const id = idRuta((await params).id);
   const [registro, cat] = await Promise.all([cargarFicha(id, obtenerFacturaVenta), cargarCatalogos()]);
   if (id && !registro) return <NoEncontrado volverHref="/ventas/facturas" />;
+  const notas = comoFilas(leer(registro, 'documentosRelacionados.notas'));
+  const confirmada = leer(registro, 'estado') === 'confirmado';
   const numero = registro ? formatoNumeroFactura(leer(registro, 'establecimiento'), leer(registro, 'punto_expedicion'), leer(registro, 'numero')) : '';
   return (
     <FormularioDocumento
@@ -43,11 +46,32 @@ export default async function FichaFacturaVenta({ params }: PropsFicha) {
       lateral={
         registro ? (
           <>
+            {confirmada ? (
+              <section aria-label="Notas" className="flex flex-wrap gap-1.5 rounded border border-borde bg-panel p-3">
+                <Link
+                  href={`/ventas/notas/nuevo?tipo=credito&factura=${id}`}
+                  className="inline-flex h-7 items-center rounded border border-borde px-2 text-[12px] hover:bg-panel-2"
+                >
+                  + Nota de crédito
+                </Link>
+                <Link
+                  href={`/ventas/notas/nuevo?tipo=debito&factura=${id}`}
+                  className="inline-flex h-7 items-center rounded border border-borde px-2 text-[12px] hover:bg-panel-2"
+                >
+                  + Nota de débito
+                </Link>
+              </section>
+            ) : null}
             <PanelSifen factura={registro} />
             <PanelDocumentosRelacionados
               relacionados={{
                 origen: docsRel('presupuesto', leer(registro, 'documentosRelacionados.presupuesto') ?? leer(registro, 'presupuesto')),
-                destino: [...docsRel('cobro', leer(registro, 'documentosRelacionados.cobros')), ...docsRel('asiento', leer(registro, 'documentosRelacionados.asientos'))],
+                destino: [
+                  ...docsRel('nota_credito', notas.filter((n) => n.tipo === 'credito')),
+                  ...docsRel('nota_debito', notas.filter((n) => n.tipo === 'debito')),
+                  ...docsRel('cobro', leer(registro, 'documentosRelacionados.cobros')),
+                  ...docsRel('asiento', leer(registro, 'documentosRelacionados.asientos')),
+                ],
               }}
             />
           </>

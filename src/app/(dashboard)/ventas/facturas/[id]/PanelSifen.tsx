@@ -23,7 +23,7 @@ function Dato({ etiqueta, children, mono }: { etiqueta: string; children: React.
 }
 
 /** Datos SIFEN del DE: estado, CDC, QR/URL, receptor y bitácora de eventos. */
-export function PanelSifen({ factura }: { factura: Fila }) {
+export function PanelSifen({ factura, nota = false }: { factura: Fila; nota?: boolean }) {
   const id = Number(leer(factura, 'id'));
   const estadoSifen = texto(leer(factura, 'estado_sifen'));
   const qr = texto(leer(factura, 'qr_url'));
@@ -45,8 +45,8 @@ export function PanelSifen({ factura }: { factura: Fila }) {
         <Dato etiqueta="CDC" mono>{formatoCdc(leer(factura, 'cdc'))}</Dato>
         <Dato etiqueta="Cód. seguridad" mono>{texto(leer(factura, 'codigo_seguridad'))}</Dato>
         <Dato etiqueta="Emisión">{texto(leer(factura, 'tipo_emision'))}</Dato>
-        <Dato etiqueta="Transacción">{texto(leer(factura, 'tipo_transaccion')).replace(/_/g, ' ')}</Dato>
-        <Dato etiqueta="Moneda">{texto(leer(factura, 'moneda'))}</Dato>
+        {nota ? null : <Dato etiqueta="Transacción">{texto(leer(factura, 'tipo_transaccion')).replace(/_/g, ' ')}</Dato>}
+        {nota ? null : <Dato etiqueta="Moneda">{texto(leer(factura, 'moneda'))}</Dato>}
         <Dato etiqueta="Respuesta">
           {texto(leer(factura, 'sifen_codigo_respuesta'))} {texto(leer(factura, 'sifen_mensaje'))}
         </Dato>
@@ -59,7 +59,7 @@ export function PanelSifen({ factura }: { factura: Fila }) {
         </a>
       ) : null}
       {qr ? <p className="break-all font-mono text-[10.5px] text-tenue">{qr}</p> : null}
-      {reenviable ? <ReenviarSifen facturaId={id} /> : null}
+      {reenviable ? <ReenviarSifen facturaId={id} nota={nota} /> : null}
 
       <div>
         <h3 className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-tenue">Receptor</h3>

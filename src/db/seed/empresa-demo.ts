@@ -159,7 +159,7 @@ export async function seedOrganizacionDemo(db: DbLike, ctx: CtxEmpresa) {
     .insert(numeracionesDocumento)
     .values(
       puntos.flatMap((p) =>
-        (['factura', 'nota_credito'] as const).map((tipo) => ({
+        (['factura', 'nota_credito', 'nota_debito'] as const).map((tipo) => ({
           empresa_id: empresaId,
           sucursal_id: p.sucursal_id,
           timbrado_id: timbrado.id,

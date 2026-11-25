@@ -8,6 +8,8 @@ import { formatoFecha, formatoGs } from '@/lib/ui/formato';
 const RUTAS: Record<string, string> = {
   presupuesto: '/ventas/presupuestos',
   factura_venta: '/ventas/facturas',
+  nota_credito: '/ventas/notas',
+  nota_debito: '/ventas/notas',
   cobro: '/ventas/cobros',
   pedido_compra: '/compras/pedidos',
   orden_compra: '/compras/ordenes',
@@ -22,6 +24,8 @@ const RUTAS: Record<string, string> = {
 const NOMBRES: Record<string, string> = {
   presupuesto: 'Presupuesto',
   factura_venta: 'Factura venta',
+  nota_credito: 'Nota de crédito',
+  nota_debito: 'Nota de débito',
   cobro: 'Cobro',
   pedido_compra: 'Pedido compra',
   orden_compra: 'Orden compra',

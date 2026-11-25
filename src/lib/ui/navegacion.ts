@@ -50,6 +50,7 @@ export const MENU: ModuloMenu[] = [
     items: [
       { titulo: 'Presupuestos', href: '/ventas/presupuestos', palabras: 'cotizacion' },
       { titulo: 'Facturas de venta', href: '/ventas/facturas', palabras: 'sifen electronica cdc' },
+      { titulo: 'Notas de crédito / débito', href: '/ventas/notas', palabras: 'nc nd devolucion bonificacion ajuste' },
       { titulo: 'Caja', href: '/ventas/caja', palabras: 'apertura cierre arqueo' },
       { titulo: 'Cobros', href: '/ventas/cobros', palabras: 'recibos' },
       { titulo: 'Cuentas a cobrar', href: '/ventas/cuentas-cobrar' },
@@ -96,6 +97,8 @@ export const MENU: ModuloMenu[] = [
 /** Acciones rápidas (nuevo documento) para paleta de comandos e inicio. */
 export const ACCIONES_RAPIDAS: ItemMenu[] = [
   { titulo: 'Nueva factura de venta', href: '/ventas/facturas/nuevo' },
+  { titulo: 'Nueva nota de crédito', href: '/ventas/notas/nuevo?tipo=credito' },
+  { titulo: 'Nueva nota de débito', href: '/ventas/notas/nuevo?tipo=debito' },
   { titulo: 'Nuevo presupuesto', href: '/ventas/presupuestos/nuevo' },
   { titulo: 'Nuevo cobro', href: '/ventas/cobros/nuevo' },
   { titulo: 'Nuevo pedido de compra', href: '/compras/pedidos/nuevo' },

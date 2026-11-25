@@ -10,13 +10,51 @@ import {
   sucursales,
   cuotasVenta,
 } from '@/db/schema';
-import { formatearNumeroFactura, generarCdc, parametrosQr } from '../../fiscal/sifen';
+import { CODIGO_TIPO_DE, formatearNumeroFactura, generarCdc, parametrosQr } from '../../fiscal/sifen';
 import type { Ctx } from '../../lib/contexto';
 import { asegurar } from '../../lib/result';
 import { getAdaptadorSifen, type AdaptadorSifen } from './adaptador';
 
 type FacturaVenta = typeof facturasVenta.$inferSelect;
 type EstadoSifen = FacturaVenta['estado_sifen'];
+
+/** Campos mínimos de un DE (factura o nota de crédito/débito) para CDC, XML y QR. */
+export type DocElectronico = Pick<
+  FacturaVenta,
+  | 'empresa_id'
+  | 'sucursal_id'
+  | 'tipo_documento'
+  | 'establecimiento'
+  | 'punto_expedicion'
+  | 'numero'
+  | 'tipo_emision'
+  | 'timbrado'
+  | 'receptor_es_contribuyente'
+  | 'receptor_numero_documento'
+  | 'receptor_dv'
+  | 'receptor_razon_social'
+  | 'total_gs'
+  | 'total_iva_gs'
+  | 'cdc'
+>;
+export type ItemDocElectronico = Pick<
+  typeof facturaVentaDetalles.$inferSelect,
+  'articulo_id' | 'descripcion' | 'cantidad' | 'precio_unitario_gs' | 'descuento_gs' | 'total_linea_gs' | 'iva_gs'
+>;
+/** Documento asociado (gCamDEAsoc) y motivo (gCamNCDE) de una nota de crédito/débito. */
+export type DocumentoAsociadoDe = {
+  /** CDC de la factura electrónica asociada; null si la factura fue preimpresa. */
+  cdc: string | null;
+  timbrado: string | null;
+  establecimiento: string | null;
+  puntoExpedicion: string | null;
+  numero: number | null;
+  /** YYYY-MM-DD */
+  fecha: string;
+  /** iMotEmi 1..8 */
+  motivoCodigo: number;
+  motivoDescripcion: string;
+};
 
 export async function configuracionSifenDe(db: DbLike, empresaId: number, sucursalId: number) {
   const filas = await db
@@ -39,9 +77,10 @@ const escaparXml = (s: string) => s.replace(/[<>&'"]/g, (c) => `&#${c.charCodeAt
 
 /** XML simplificado del DE (sin firma): placeholder para el adaptador real. */
 export function construirXmlDe(
-  f: FacturaVenta,
+  f: DocElectronico,
   empresa: typeof empresas.$inferSelect,
-  items: (typeof facturaVentaDetalles.$inferSelect)[],
+  items: ItemDocElectronico[],
+  asociado?: DocumentoAsociadoDe | null,
 ): string {
   const it = items
     .map(
@@ -49,21 +88,31 @@ export function construirXmlDe(
         `<gCamItem><dCodInt>${i.articulo_id}</dCodInt><dDesProSer>${escaparXml(i.descripcion)}</dDesProSer><dCantProSer>${i.cantidad}</dCantProSer><dPUniProSer>${i.precio_unitario_gs}</dPUniProSer><dDescItem>${i.descuento_gs}</dDescItem><dTotOpeItem>${i.total_linea_gs}</dTotOpeItem><dLiqIVAItem>${i.iva_gs}</dLiqIVAItem></gCamItem>`,
     )
     .join('');
+  const iTiDE = Number(CODIGO_TIPO_DE[f.tipo_documento]);
+  const nota = asociado
+    ? `<gCamNCDE><iMotEmi>${asociado.motivoCodigo}</iMotEmi><dDesMotEmi>${escaparXml(asociado.motivoDescripcion)}</dDesMotEmi></gCamNCDE>`
+    : '';
+  const docAsoc = !asociado
+    ? ''
+    : asociado.cdc
+      ? `<gCamDEAsoc><iTipDocAso>1</iTipDocAso><dCdCDERef>${asociado.cdc}</dCdCDERef></gCamDEAsoc>`
+      : `<gCamDEAsoc><iTipDocAso>2</iTipDocAso><dNTimDI>${asociado.timbrado ?? ''}</dNTimDI><dEstDocAso>${asociado.establecimiento ?? ''}</dEstDocAso><dPExpDocAso>${asociado.puntoExpedicion ?? ''}</dPExpDocAso><dNumDocAso>${String(asociado.numero ?? 0).padStart(7, '0')}</dNumDocAso><iTipoDocAso>1</iTipoDocAso><dFecEmiDI>${asociado.fecha}</dFecEmiDI></gCamDEAsoc>`;
   return (
     `<?xml version="1.0" encoding="UTF-8"?><rDE><DE Id="${f.cdc}"><dFecFirma>${new Date().toISOString()}</dFecFirma>` +
-    `<gTimb><iTiDE>1</iTiDE><dNumTim>${f.timbrado}</dNumTim><dEst>${f.establecimiento}</dEst><dPunExp>${f.punto_expedicion}</dPunExp><dNumDoc>${String(f.numero).padStart(7, '0')}</dNumDoc></gTimb>` +
+    `<gTimb><iTiDE>${iTiDE}</iTiDE><dNumTim>${f.timbrado}</dNumTim><dEst>${f.establecimiento}</dEst><dPunExp>${f.punto_expedicion}</dPunExp><dNumDoc>${String(f.numero).padStart(7, '0')}</dNumDoc></gTimb>` +
     `<gEmis><dRucEm>${empresa.ruc}</dRucEm><dDVEmi>${empresa.dv}</dDVEmi><dNomEmi>${escaparXml(empresa.razon_social)}</dNomEmi></gEmis>` +
     `<gDatRec><dNomRec>${escaparXml(f.receptor_razon_social)}</dNomRec>${f.receptor_es_contribuyente ? `<dRucRec>${f.receptor_numero_documento}</dRucRec><dDVRec>${f.receptor_dv ?? ''}</dDVRec>` : `<dNumIDRec>${f.receptor_numero_documento ?? '0'}</dNumIDRec>`}</gDatRec>` +
-    `<gDtipDE>${it}</gDtipDE><gTotSub><dTotGralOpe>${f.total_gs}</dTotGralOpe><dTotIVA>${f.total_iva_gs}</dTotIVA></gTotSub></DE></rDE>`
+    `<gDtipDE>${nota}${it}</gDtipDE><gTotSub><dTotGralOpe>${f.total_gs}</dTotGralOpe><dTotIVA>${f.total_iva_gs}</dTotIVA></gTotSub>${docAsoc}</DE></rDE>`
   );
 }
 
 /** Calcula CDC, código de seguridad, URL QR y XML para una factura ya numerada (dentro de la tx de confirmación). */
 export async function prepararDocumentoElectronico(
   tx: DbLike,
-  f: FacturaVenta,
-  items: (typeof facturaVentaDetalles.$inferSelect)[],
+  f: DocElectronico,
+  items: ItemDocElectronico[],
   fechaEmision: string,
+  asociado?: DocumentoAsociadoDe | null,
 ) {
   const [empresa] = await tx.select().from(empresas).where(eq(empresas.id, f.empresa_id));
   const config = await configuracionSifenDe(tx, f.empresa_id, f.sucursal_id);
@@ -82,7 +131,7 @@ export async function prepararDocumentoElectronico(
     codigoSeguridad: codSeg,
   });
   const conCdc = { ...f, cdc };
-  const xml = construirXmlDe(conCdc, empresa, items);
+  const xml = construirXmlDe(conCdc, empresa, items, asociado);
   const digest = createHash('sha256').update(xml).digest('base64');
   const idCsc = config?.id_csc ?? '0001';
   const csc = (config?.csc_ref && process.env[config.csc_ref]) || 'ABCD0000000000000000000000000000';

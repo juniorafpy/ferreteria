@@ -105,6 +105,20 @@ export const tipoEventoSifenEnum = pgEnum('tipo_evento_sifen', [
   'error',
 ]);
 
+// Notas de crédito / débito de venta
+export const tipoNotaEnum = pgEnum('tipo_nota', ['credito', 'debito']);
+/** Motivo de emisión SIFEN (iMotEmi 1..8), en este orden. */
+export const motivoNotaEnum = pgEnum('motivo_nota', [
+  'devolucion_ajuste_precio',
+  'devolucion',
+  'descuento',
+  'bonificacion',
+  'credito_incobrable',
+  'recupero_costo',
+  'recupero_gasto',
+  'ajuste_precio',
+]);
+
 // Caja
 export const medioPagoEnum = pgEnum('medio_pago', ['efectivo', 'transferencia', 'tarjeta', 'qr']);
 export const tipoTarjetaEnum = pgEnum('tipo_tarjeta', ['credito', 'debito']);
@@ -123,6 +137,8 @@ export const tipoMovimientoKardexEnum = pgEnum('tipo_movimiento_kardex', [
   'anulacion_compra',
   'anulacion_ajuste',
   'anulacion_transferencia',
+  'devolucion_venta',
+  'anulacion_devolucion_venta',
 ]);
 
 // Documento origen (kardex, asientos)
@@ -131,6 +147,8 @@ export const origenDocumentoEnum = pgEnum('origen_documento', [
   'factura_compra',
   'recepcion',
   'factura_venta',
+  'nota_credito_venta',
+  'nota_debito_venta',
   'cobro',
   'orden_pago',
   'ajuste_stock',

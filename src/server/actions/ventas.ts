@@ -7,9 +7,17 @@ import { ctxDe, type Sesion } from '../auth/session';
 import { accion, validar } from '../lib/accion';
 import type { ActionResult } from '../lib/result';
 import { enviarFacturaSifen } from '../services/sifen';
+import * as notas from '../services/notas-venta';
 import * as svc from '../services/ventas';
 import { id as idSchema, motivo as motivoSchema } from '../validation/comunes';
-import { facturaVentaInput, presupuestoInput, type FacturaVentaInput, type PresupuestoInput } from '../validation/ventas';
+import {
+  facturaVentaInput,
+  notaVentaInput,
+  presupuestoInput,
+  type FacturaVentaInput,
+  type NotaVentaInput,
+  type PresupuestoInput,
+} from '../validation/ventas';
 
 const rv = () => revalidatePath('/ventas', 'layout');
 
@@ -115,6 +123,70 @@ export async function reenviarSifen(id: number): Promise<ActionResult<{ id: numb
   return accion(async () => {
     const s = await requirePermiso(['ventas.sifen.gestionar', 'ventas.factura.confirmar']);
     const r = await db.transaction((tx) => enviarFacturaSifen(tx, ctxDe(s), validar(idSchema, id)));
+    rv();
+    return r;
+  });
+}
+
+/* ------------------------------ Notas de crédito / débito ------------------------------ */
+
+export async function guardarNotaVenta(input: NotaVentaInput): Promise<ActionResult<{ id: number; totalGs: number }>> {
+  return accion(async () => {
+    const s = await requirePermiso('ventas.nota.crear');
+    const d = validar(notaVentaInput, input);
+    const r = await db.transaction((tx) => notas.guardarNotaVenta(tx, ctxDe(s), d));
+    rv();
+    return r;
+  });
+}
+
+export type ResultadoConfirmacionNota = {
+  id: number;
+  numero: string;
+  cdc: string | null;
+  totalGs: number;
+  estadoSifen: string;
+  mensajeSifen?: string | null;
+  aplicadoCxcGs: number;
+  saldoAFavorGs: number;
+};
+
+export async function confirmarNotaVenta(id: number): Promise<ActionResult<ResultadoConfirmacionNota>> {
+  return accion(async () => {
+    const s = await requirePermiso('ventas.nota.confirmar');
+    const nid = validar(idSchema, id);
+    const r = await db.transaction((tx) => notas.confirmarNotaVenta(tx, ctxDe(s), nid));
+    let estadoSifen: string = r.estadoSifen;
+    let mensajeSifen: string | null = null;
+    if (r.cdc) {
+      try {
+        const env = await db.transaction((tx) => notas.enviarNotaSifen(tx, ctxDe(s), nid));
+        estadoSifen = env.estadoSifen;
+        mensajeSifen = env.mensaje;
+      } catch (e) {
+        console.error('[sifen] envío diferido de nota falló', e);
+      }
+    }
+    rv();
+    return { ...r, estadoSifen, mensajeSifen };
+  });
+}
+
+export async function anularNotaVenta(id: number, motivo: string): Promise<ActionResult<{ id: number }>> {
+  return accion(async () => {
+    const s = await requirePermiso('ventas.nota.anular');
+    const r = await db.transaction((tx) =>
+      notas.anularNotaVenta(tx, ctxDe(s), validar(idSchema, id), validar(motivoSchema, motivo)),
+    );
+    rv();
+    return r;
+  });
+}
+
+export async function reenviarSifenNota(id: number): Promise<ActionResult<{ id: number; estadoSifen: string; mensaje: string }>> {
+  return accion(async () => {
+    const s = await requirePermiso(['ventas.sifen.gestionar', 'ventas.nota.confirmar']);
+    const r = await db.transaction((tx) => notas.enviarNotaSifen(tx, ctxDe(s), validar(idSchema, id)));
     rv();
     return r;
   });

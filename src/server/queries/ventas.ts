@@ -152,6 +152,10 @@ export async function obtenerFacturaVenta(id: number) {
       cuentasCobrar: { orderBy: (c, { asc: a }) => [a(c.numero_cuota)] },
       eventosSifen: { orderBy: (e, { desc: d }) => [d(e.id)], columns: { request_xml: false, response_xml: false } },
       presupuesto: { columns: { id: true, numero: true, fecha: true, estado: true, total_gs: true } },
+      notas: {
+        orderBy: (n, { asc: a }) => [a(n.id)],
+        columns: { id: true, tipo: true, establecimiento: true, punto_expedicion: true, numero: true, fecha_emision: true, motivo: true, total_gs: true, estado: true, estado_sifen: true },
+      },
     },
   });
   if (!f) return null;
@@ -173,7 +177,15 @@ export async function obtenerFacturaVenta(id: number) {
     ...resto,
     numero_completo: f.numero ? formatearNumeroFactura(f.establecimiento!, f.punto_expedicion!, f.numero) : null,
     eventos: f.eventosSifen,
-    documentosRelacionados: { presupuesto: f.presupuesto, cobros: cobrosRel, asientos },
+    documentosRelacionados: {
+      presupuesto: f.presupuesto,
+      cobros: cobrosRel,
+      asientos,
+      notas: f.notas.map((n) => ({
+        ...n,
+        numero_completo: n.numero ? formatearNumeroFactura(n.establecimiento!, n.punto_expedicion!, n.numero) : null,
+      })),
+    },
   };
 }
 

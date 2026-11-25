@@ -66,6 +66,9 @@ import {
   cuotasVenta,
   facturasVenta,
   facturaVentaDetalles,
+  notasVenta,
+  notaVentaAplicaciones,
+  notaVentaDetalles,
   presupuestoDetalles,
   presupuestos,
   sesionesCaja,
@@ -536,6 +539,7 @@ export const facturasVentaRelations = relations(facturasVenta, ({ one, many }) =
   cuotas: many(cuotasVenta),
   cuentasCobrar: many(cuentasCobrar),
   eventosSifen: many(sifenEventos),
+  notas: many(notasVenta),
 }));
 
 export const facturaVentaDetallesRelations = relations(facturaVentaDetalles, ({ one }) => ({
@@ -555,8 +559,38 @@ export const facturaVentaDetallesRelations = relations(facturaVentaDetalles, ({ 
   descuento: one(descuentos, { fields: [facturaVentaDetalles.descuento_id], references: [descuentos.id] }),
 }));
 
+export const notasVentaRelations = relations(notasVenta, ({ one, many }) => ({
+  empresa: one(empresas, { fields: [notasVenta.empresa_id], references: [empresas.id] }),
+  sucursal: one(sucursales, { fields: [notasVenta.sucursal_id], references: [sucursales.id] }),
+  factura: one(facturasVenta, { fields: [notasVenta.factura_venta_id], references: [facturasVenta.id] }),
+  cliente: one(clientes, { fields: [notasVenta.cliente_id], references: [clientes.id] }),
+  deposito: one(depositos, { fields: [notasVenta.deposito_id], references: [depositos.id] }),
+  creadoPor: one(usuarios, { fields: [notasVenta.creado_por], references: [usuarios.id] }),
+  detalles: many(notaVentaDetalles),
+  aplicaciones: many(notaVentaAplicaciones),
+  eventosSifen: many(sifenEventos),
+}));
+
+export const notaVentaDetallesRelations = relations(notaVentaDetalles, ({ one }) => ({
+  nota: one(notasVenta, { fields: [notaVentaDetalles.nota_venta_id], references: [notasVenta.id] }),
+  detalleFactura: one(facturaVentaDetalles, {
+    fields: [notaVentaDetalles.detalle_factura_id],
+    references: [facturaVentaDetalles.id],
+  }),
+  articulo: one(articulos, { fields: [notaVentaDetalles.articulo_id], references: [articulos.id] }),
+}));
+
+export const notaVentaAplicacionesRelations = relations(notaVentaAplicaciones, ({ one }) => ({
+  nota: one(notasVenta, { fields: [notaVentaAplicaciones.nota_venta_id], references: [notasVenta.id] }),
+  cuentaCobrar: one(cuentasCobrar, {
+    fields: [notaVentaAplicaciones.cuenta_cobrar_id],
+    references: [cuentasCobrar.id],
+  }),
+}));
+
 export const sifenEventosRelations = relations(sifenEventos, ({ one }) => ({
   factura: one(facturasVenta, { fields: [sifenEventos.factura_venta_id], references: [facturasVenta.id] }),
+  nota: one(notasVenta, { fields: [sifenEventos.nota_venta_id], references: [notasVenta.id] }),
   usuario: one(usuarios, { fields: [sifenEventos.usuario_id], references: [usuarios.id] }),
 }));
 
@@ -573,6 +607,7 @@ export const cuentasCobrarRelations = relations(cuentasCobrar, ({ one, many }) =
   sucursal: one(sucursales, { fields: [cuentasCobrar.sucursal_id], references: [sucursales.id] }),
   cliente: one(clientes, { fields: [cuentasCobrar.cliente_id], references: [clientes.id] }),
   factura: one(facturasVenta, { fields: [cuentasCobrar.factura_venta_id], references: [facturasVenta.id] }),
+  notaDebito: one(notasVenta, { fields: [cuentasCobrar.nota_venta_id], references: [notasVenta.id] }),
   cobros: many(cobroDetalles),
 }));
 

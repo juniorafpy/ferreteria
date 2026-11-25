@@ -43,6 +43,9 @@ export const PERMISOS: { codigo: string; descripcion: string }[] = [
   { codigo: 'ventas.factura.crear', descripcion: 'Crear facturas de venta (borrador)' },
   { codigo: 'ventas.factura.confirmar', descripcion: 'Confirmar/emitir facturas de venta' },
   { codigo: 'ventas.factura.anular', descripcion: 'Anular facturas de venta' },
+  { codigo: 'ventas.nota.crear', descripcion: 'Crear notas de crédito/débito de venta (borrador)' },
+  { codigo: 'ventas.nota.confirmar', descripcion: 'Confirmar/emitir notas de crédito/débito de venta' },
+  { codigo: 'ventas.nota.anular', descripcion: 'Anular notas de crédito/débito de venta' },
   { codigo: 'ventas.descuento_manual', descripcion: 'Aplicar descuento manual (hasta el tope del rol)' },
   { codigo: 'ventas.sifen.gestionar', descripcion: 'Reenviar, consultar y cancelar documentos en SIFEN' },
   // Caja
@@ -100,6 +103,7 @@ export const ROLES: DefRol[] = [
       'ventas.presupuesto.anular',
       'ventas.factura.crear',
       'ventas.factura.confirmar',
+      'ventas.nota.crear',
       'ventas.descuento_manual',
       'inventario.stock.consultar',
       'reportes.ventas.ver',

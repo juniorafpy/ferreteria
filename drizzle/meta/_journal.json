@@ -29,6 +29,13 @@
       "when": 1795572234703,
       "tag": "0003_rare_guardsmen",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795573549756,
+      "tag": "0004_notas_venta",
+      "breakpoints": true
     }
   ]
 }

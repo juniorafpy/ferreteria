@@ -22,6 +22,7 @@ import {
   pedidosAprobadosPendientes,
 } from '@/server/queries/compras';
 import { listarCuentasCobrar } from '@/server/queries/caja';
+import { buscarFacturasParaNota } from '@/server/queries/notas-venta';
 
 async function seguro<T>(fn: () => Promise<T>, def: T): Promise<T> {
   try {
@@ -82,4 +83,7 @@ export async function cuentasCobrarUI(clienteId?: number) {
 }
 export async function cuentasPagarUI(proveedorId?: number) {
   return seguro(() => listarCuentasPagar({ proveedorId: proveedorId ?? null, soloPendientes: true }), [] as unknown);
+}
+export async function buscarFacturasParaNotaUI(q: string) {
+  return seguro(() => buscarFacturasParaNota(q), [] as unknown);
 }

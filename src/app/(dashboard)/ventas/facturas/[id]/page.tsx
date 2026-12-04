@@ -8,6 +8,8 @@ import { comoFilas, leer } from '@/lib/ui/datos';
 import { formatoNumeroFactura } from '@/lib/ui/formato';
 import { cargarCatalogos, OPC_CONDICION } from '../../../_lib/catalogos';
 import { cargarFicha, idRuta, type PropsFicha } from '../../../_lib/pagina';
+import { EnviarWhatsapp } from '@/components/ui/EnviarWhatsapp';
+import { formatoFecha, formatoGs } from '@/lib/ui/formato';
 import { PanelSifen } from './PanelSifen';
 
 export const metadata = { title: 'Factura de venta' };
@@ -16,6 +18,7 @@ export default async function FichaFacturaVenta({ params }: PropsFicha) {
   const id = idRuta((await params).id);
   const [registro, cat] = await Promise.all([cargarFicha(id, obtenerFacturaVenta), cargarCatalogos()]);
   if (id && !registro) return <NoEncontrado volverHref="/ventas/facturas" />;
+  const cuotasPendientes = comoFilas(leer(registro, 'cuentasCobrar')).filter((c) => Number(c.saldo_gs) > 0 && c.estado !== 'anulado');
   const notas = comoFilas(leer(registro, 'documentosRelacionados.notas'));
   const confirmada = leer(registro, 'estado') === 'confirmado';
   const numero = registro ? formatoNumeroFactura(leer(registro, 'establecimiento'), leer(registro, 'punto_expedicion'), leer(registro, 'numero')) : '';
@@ -60,6 +63,20 @@ export default async function FichaFacturaVenta({ params }: PropsFicha) {
                 >
                   + Nota de débito
                 </Link>
+                <EnviarWhatsapp tipo="factura_venta" id={id!} />
+              </section>
+            ) : null}
+            {confirmada && cuotasPendientes.length ? (
+              <section aria-label="Recordatorios" className="grid gap-1.5 rounded border border-borde bg-panel p-3">
+                <h2 className="text-[12px] font-semibold text-tenue">Recordar cuotas por WhatsApp</h2>
+                {cuotasPendientes.map((c) => (
+                  <div key={String(c.id)} className="flex items-center gap-2 text-[12px]">
+                    <span className="mr-auto tabular-nums">
+                      Cuota {String(c.numero_cuota)} · {formatoFecha(c.fecha_vencimiento)} · {formatoGs(c.saldo_gs)}
+                    </span>
+                    <EnviarWhatsapp tipo="cuenta_cobrar" id={Number(c.id)} etiqueta="Recordar" />
+                  </div>
+                ))}
               </section>
             ) : null}
             <PanelSifen factura={registro} />

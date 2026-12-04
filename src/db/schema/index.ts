@@ -9,4 +9,5 @@ export * from './compras';
 export * from './ventas';
 export * from './inventario';
 export * from './contabilidad';
+export * from './comunicaciones';
 export * from './relations';

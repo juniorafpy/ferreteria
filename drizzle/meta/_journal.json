@@ -36,6 +36,13 @@
       "when": 1795573549756,
       "tag": "0004_notas_venta",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1795609667631,
+      "tag": "0005_whatsapp",
+      "breakpoints": true
     }
   ]
 }

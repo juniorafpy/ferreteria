@@ -76,6 +76,7 @@ export const MENU: ModuloMenu[] = [
       { titulo: 'Usuarios', href: '/ajustes/usuarios' },
       { titulo: 'Roles y permisos', href: '/ajustes/roles' },
       { titulo: 'Parámetros', href: '/ajustes/parametros' },
+      { titulo: 'WhatsApp', href: '/ajustes/whatsapp', palabras: 'mensajes qr vincular celular enviar' },
     ],
   },
   {

@@ -41,3 +41,6 @@ yarn-error.log*
 next-env.d.ts
 
 !.env.example
+
+# sesión vinculada de WhatsApp (credenciales: no subir)
+/.whatsapp-sesion/

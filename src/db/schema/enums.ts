@@ -179,3 +179,13 @@ export const operacionContableEnum = pgEnum('operacion_contable', [
   'transferencia',
   'diferencia_caja',
 ]);
+
+// WhatsApp
+export const documentoWhatsappEnum = pgEnum('documento_whatsapp', [
+  'factura_venta',
+  'nota_venta',
+  'presupuesto',
+  'cuenta_cobrar',
+  'prueba',
+]);
+export const estadoMensajeWhatsappEnum = pgEnum('estado_mensaje_whatsapp', ['enviado', 'error']);

@@ -192,6 +192,17 @@ export function FormularioNota({
       />
       {error ? <Aviso>{error}</Aviso> : null}
       {exito ? <Aviso tipo="exito">{exito}</Aviso> : null}
+      {editable && (!puedeCrear || !puedeConfirmar) ? (
+        <Aviso>
+          Su usuario no tiene permiso para {!puedeCrear ? 'crear' : 'emitir'} notas. Pida al administrador el permiso{' '}
+          {!puedeCrear ? 'ventas.nota.crear' : 'ventas.nota.confirmar'} (o ejecute npm run db:seed y vuelva a ingresar).
+        </Aviso>
+      ) : null}
+      {editable && puedeCrear && (activas.length === 0 || descripcionMotivo.trim().length < 3) ? (
+        <p className="rounded border border-borde bg-panel px-3 py-2 text-[12px] text-tenue">
+          Para habilitar <b>Guardar</b> cargue {devolucion ? 'la cantidad a devolver' : 'el importe'} en al menos una línea; para <b>Emitir</b> además complete la descripción del motivo (mín. 3 letras).
+        </p>
+      ) : null}
       {!leer(factura, 'misma_sucursal') ? (
         <Aviso>La factura es de otra sucursal: cambie a esa sucursal para emitir la nota.</Aviso>
       ) : null}

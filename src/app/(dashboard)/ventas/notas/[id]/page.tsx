@@ -5,6 +5,7 @@ import { docsRel, PanelDocumentosRelacionados } from '@/components/ui/PanelDocum
 import { comoRegistro, leer, primerParam } from '@/lib/ui/datos';
 import { seguro } from '../../../_lib/catalogos';
 import { cargarFicha, idRuta, type PropsFicha } from '../../../_lib/pagina';
+import { EnviarWhatsapp } from '@/components/ui/EnviarWhatsapp';
 import { PanelSifen } from '../../facturas/[id]/PanelSifen';
 import { FormularioNota } from './FormularioNota';
 import { SelectorFactura } from './SelectorFactura';
@@ -34,6 +35,11 @@ export default async function FichaNotaVenta({ params, searchParams }: PropsFich
       lateral={
         registro ? (
           <>
+            {leer(registro, 'estado') === 'confirmado' ? (
+              <section aria-label="Enviar" className="rounded border border-borde bg-panel p-3">
+                <EnviarWhatsapp tipo="nota_venta" id={id!} />
+              </section>
+            ) : null}
             <PanelSifen factura={registro} nota />
             <PanelDocumentosRelacionados
               relacionados={{

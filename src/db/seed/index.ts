@@ -2,10 +2,14 @@
  * CLI: `npm run db:seed` (tsx src/db/seed/index.ts).
  * Requiere DATABASE_URL (o DIRECT_URL en Supabase) y la migración aplicada.
  */
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { parseEnv } from 'node:util';
 
+// Se quita el BOM (archivos guardados con el Bloc de notas) para que no rompa la primera variable.
 for (const archivo of ['.env.local', '.env']) {
-  if (existsSync(archivo)) process.loadEnvFile(archivo);
+  if (!existsSync(archivo)) continue;
+  const vars = parseEnv(readFileSync(archivo, 'utf8').replace(/^﻿/, ''));
+  for (const [k, v] of Object.entries(vars)) process.env[k] ??= v;
 }
 
 // En Supabase, migrar y sembrar por la conexión directa (5432), no por el Transaction pooler.

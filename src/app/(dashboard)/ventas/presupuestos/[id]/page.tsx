@@ -7,6 +7,7 @@ import { leer, texto } from '@/lib/ui/datos';
 import { hoyISO } from '@/lib/ui/formato';
 import { OPC_CONDICION } from '../../../_lib/catalogos';
 import { cargarFicha, idRuta, type PropsFicha } from '../../../_lib/pagina';
+import { EnviarWhatsapp } from '@/components/ui/EnviarWhatsapp';
 import { BotonFacturar } from './BotonFacturar';
 
 export const metadata = { title: 'Presupuesto' };
@@ -31,7 +32,14 @@ export default async function FichaPresupuesto({ params }: PropsFicha) {
       guardar={guardarPresupuesto}
       confirmar={confirmarPresupuesto}
       anular={anularPresupuesto}
-      extras={id && ['confirmado', 'facturado_parcial'].includes(estado) ? <BotonFacturar presupuestoId={id} /> : null}
+      extras={
+        id && estado !== 'borrador' && estado !== 'anulado' ? (
+          <>
+            {['confirmado', 'facturado_parcial'].includes(estado) ? <BotonFacturar presupuestoId={id} /> : null}
+            <EnviarWhatsapp tipo="presupuesto" id={id} etiqueta="WhatsApp" />
+          </>
+        ) : null
+      }
       camposCabecera={[
         { clave: 'fecha', etiqueta: 'Fecha', tipo: 'fecha', requerido: true, defecto: hoyISO() },
         { clave: 'fechaValidez', etiqueta: 'Válido hasta', tipo: 'fecha' },

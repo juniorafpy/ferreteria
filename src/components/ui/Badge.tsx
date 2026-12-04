@@ -28,6 +28,7 @@ const TONO_ESTADO: Record<string, Tono> = {
   recibido_parcial: 'ambar',
   recibido: 'verde',
   enviado: 'cian',
+  error: 'rojo',
   // cuentas
   pendiente: 'ambar',
   parcial: 'cian',
@@ -46,6 +47,7 @@ const TONO_SIFEN: Record<string, Tono> = {
   no_aplica: 'gris',
   pendiente: 'ambar',
   enviado: 'cian',
+  error: 'rojo',
   aprobado: 'verde',
   aprobado_con_observacion: 'violeta',
   rechazado: 'rojo',
